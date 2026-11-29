@@ -7,8 +7,10 @@ It contains the cases that matter for conversion:
 - ``std_msgs/Header`` with a ``seq`` counter (dropped by ROS 2),
 - types with constants (``sensor_msgs/NavSatFix``),
 - a NaN field value,
-- a custom type not in the standard type store (``livox_ros_driver/CustomMsg``,
-  registered from the definitions in ``ros2_ws/src``).
+- the two Livox custom types, not in the standard type store, registered from
+  the definitions in ``ros2_ws/src``. Each scan ends with ``(0, 0, 0)``
+  placeholder points, and the Avia's ``timebase`` lags ``header.stamp`` as in
+  the real bag.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -27,10 +30,26 @@ from rosbags.typesys import Stores, get_types_from_msg, get_typestore
 from rosbags.typesys.store import Typestore
 
 REPO = Path(__file__).resolve().parents[1]
-LIVOX_MSG_DIR = REPO / "ros2_ws" / "src" / "livox_ros_driver" / "msg"
+LIVOX_PACKAGES = ("livox_ros_driver", "livox_ros_driver2")
 
 N_MESSAGES = 20  # per topic: small enough that check 2 samples every message
 T0_NS = 1_735_900_000_000_000_000  # 2025-01-03, the recording date of Outdoor01
+SCAN_PERIOD_NS = 10_000_000  # messages 10 ms apart
+LIVOX_TOPICS = {  # topic -> message package, as in Outdoor01
+    "/livox/avia/lidar": "livox_ros_driver",
+    "/livox/mid360/lidar": "livox_ros_driver2",
+}
+# Avia timebase runs on the LiDAR's own clock, this far behind header.stamp
+# (docs/data.md). The Mid-360's timebase equals header.stamp.
+AVIA_TIMEBASE_LAG_NS = 1_735_887_530_022_500_000
+N_REAL_POINTS = 5  # per Livox scan, followed by N_ZERO_POINTS placeholders
+N_ZERO_POINTS = 2
+POINT_SPACING_NS = 1000  # offset_time step between consecutive points
+
+
+def livox_point(k: int) -> tuple[float, float, float]:
+    """Coordinates of real point ``k`` in every synthetic Livox scan."""
+    return (1.0 + k, 0.5, -0.25)
 
 
 @dataclass(frozen=True)
@@ -44,9 +63,10 @@ class Mutation:
 
 def _typestore() -> Typestore:
     store = get_typestore(Stores.ROS1_NOETIC)
-    for name in ("CustomPoint", "CustomMsg"):
-        text = (LIVOX_MSG_DIR / f"{name}.msg").read_text()
-        store.register(get_types_from_msg(text, f"livox_ros_driver/msg/{name}"))
+    for package in LIVOX_PACKAGES:
+        for name in ("CustomPoint", "CustomMsg"):
+            text = (REPO / "ros2_ws" / "src" / package / "msg" / f"{name}.msg").read_text()
+            store.register(get_types_from_msg(text, f"{package}/msg/{name}"))
     return store
 
 
@@ -89,20 +109,25 @@ def _fix(store: Typestore, i: int, t_ns: int) -> Any:
     )
 
 
-def _livox(store: Typestore, i: int, t_ns: int) -> Any:
+def _livox(store: Typestore, i: int, t_ns: int, *, package: str) -> Any:
     t = store.types
-    point = t["livox_ros_driver/msg/CustomPoint"]
-    points = [
-        point(offset_time=k * 1000, x=1.0 + k, y=0.5, z=-0.2, reflectivity=k, tag=0, line=k % 6)
-        for k in range(5)
+    point = t[f"{package}/msg/CustomPoint"]
+    real = [
+        point(offset_time=k * POINT_SPACING_NS, x=x, y=y, z=z, reflectivity=k, tag=0, line=k % 4)
+        for k, (x, y, z) in ((k, livox_point(k)) for k in range(N_REAL_POINTS))
     ]
-    return t["livox_ros_driver/msg/CustomMsg"](
+    zeros = [
+        point(offset_time=k * POINT_SPACING_NS, x=0.0, y=0.0, z=0.0, reflectivity=0, tag=0, line=0)
+        for k in range(N_REAL_POINTS, N_REAL_POINTS + N_ZERO_POINTS)
+    ]
+    lag = AVIA_TIMEBASE_LAG_NS if package == "livox_ros_driver" else 0
+    return t[f"{package}/msg/CustomMsg"](
         header=_header(store, i, t_ns, "livox_frame"),
-        timebase=123_456_789 + i,
-        point_num=len(points),
+        timebase=t_ns - lag,
+        point_num=len(real) + len(zeros),
         lidar_id=0,
         rsvd=np.zeros(3, dtype=np.uint8),
-        points=points,
+        points=real + zeros,
     )
 
 
@@ -116,8 +141,9 @@ def write_synthetic_bag(path: Path, mutation: Mutation = Mutation()) -> Path:
             lambda i, t: _imu(store, i, t, mutation.imu_accel_x_offset if i == 7 else 0.0),
         ),
         ("/fix", "sensor_msgs/msg/NavSatFix", lambda i, t: _fix(store, i, t)),
-        ("/livox/lidar", "livox_ros_driver/msg/CustomMsg", lambda i, t: _livox(store, i, t)),
     ]
+    for topic, package in LIVOX_TOPICS.items():
+        topics.append((topic, f"{package}/msg/CustomMsg", partial(_livox, store, package=package)))
     if mutation.extra_topic:
         topics.append(("/fix_extra", "sensor_msgs/msg/NavSatFix", lambda i, t: _fix(store, i, t)))
 
@@ -125,7 +151,7 @@ def write_synthetic_bag(path: Path, mutation: Mutation = Mutation()) -> Path:
         conns = [(writer.add_connection(n, m, typestore=store), m, f) for n, m, f in topics]
         for i in range(N_MESSAGES):
             for k, (conn, msgtype, make) in enumerate(conns):
-                stamp = T0_NS + i * 10_000_000 + k * 1_000  # 100 Hz, topics 1 µs apart
+                stamp = T0_NS + i * SCAN_PERIOD_NS + k * 1_000  # topics 1 µs apart
                 record = stamp + 5_000_000  # arrives 5 ms after its stamp
                 if conn.topic == "/imu" and i == 7:
                     record += mutation.record_time_shift_ns
