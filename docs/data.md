@@ -222,6 +222,15 @@ interpretation is [inferred]:
 - **Avia, 1.6–2 m ahead:** 67 cells, all at z = −0.375 m (5 cm cells): level
   ground about 0.35–0.40 m below the sensor. Nothing closer than 1 m.
 
+**Sensor tilt, from the KISS-ICP trajectories** (experiments/2026-11-29_kiss-icp-baseline.md).
+Each LiDAR's estimated path lies in a plane, as the reference does. The
+plane's tilt from the sensor's z axis is 27.5° for the Mid-360, agreeing with
+the ground plane above, and 4.0° for the Avia. [inferred] The Avia is mounted
+about 4° off level: the tilt is 3.8°, 3.9° and 3.2° on each third of the
+sequence, so it is not growing drift. The ground cells above cannot show it,
+because 4° changes z by under 3 cm across the 1.6–2 m band, less than one
+cell.
+
 **Consequences for LiDAR odometry:**
 - Points within about 1 m must be removed from the Mid-360. They move with the
   sensor, so ICP would read them as evidence of no motion. The ground beyond

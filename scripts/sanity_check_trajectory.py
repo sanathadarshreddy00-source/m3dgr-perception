@@ -9,6 +9,9 @@ needed:
   lengthens a path sampled more often.
 - **Distance from the start point over time**: ``|p(t) - p(t0)|`` for both,
   with the reference interpolated linearly to the estimate's stamps.
+- **Best-fit plane** through each path: how far the path leaves it, and the
+  plane's tilt from the path's own z axis (the sensor's mounting tilt, for an
+  estimate on flat ground).
 
 Known limits: the reference is a GNSS antenna position and the estimate a
 LiDAR position, a lever arm apart (unknown for the Mid-360, docs/data.md);
@@ -56,6 +59,28 @@ def path_length(xyz: NDArray[np.float64]) -> float:
     return float(np.linalg.norm(np.diff(xyz, axis=0), axis=1).sum())
 
 
+def plane_fit(xyz: NDArray[np.float64]) -> dict[str, float | list[float]]:
+    """Best-fit plane through a path, in the path's own frame.
+
+    A path on flat ground lies in a plane whatever the sensor's tilt, so the
+    spread out of the plane is comparable between trajectories, while a
+    height read off a tilted z axis is not. ``tilt_deg`` is the angle between
+    the plane's normal and the frame's z axis.
+    """
+    centred = xyz - xyz.mean(axis=0)
+    _, _, vt = np.linalg.svd(centred, full_matrices=False)
+    normal = vt[2] * np.sign(vt[2, 2])
+    height = centred @ normal
+    return {
+        "normal": [float(v) for v in normal],
+        "tilt_deg": float(np.degrees(np.arccos(abs(normal[2])))),
+        "out_of_plane_min_m": float(height.min()),
+        "out_of_plane_max_m": float(height.max()),
+        "out_of_plane_std_m": float(height.std()),
+        "extent_in_plane_m": [float(np.ptp(centred @ vt[0])), float(np.ptp(centred @ vt[1]))],
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("trajectory", type=Path)
@@ -98,10 +123,9 @@ def main() -> None:
             "difference_at_end_m": float(diff[-1]),
             "time_of_max_abs_s": float((t[np.argmax(np.abs(diff))] - t[0]) / 1e9),
         },
-        "estimate_height_change_m": {
-            "note": "along the estimate's z axis; for the Mid-360 this axis is tilted ~28 deg",
-            "min": float(p_est[:, 2].min()),
-            "max": float(p_est[:, 2].max()),
+        "plane_fit": {
+            "reference": plane_fit(ref_xyz),
+            "estimate": plane_fit(est.T_world_body[:, :3, 3]),
         },
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
