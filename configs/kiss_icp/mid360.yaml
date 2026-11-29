@@ -1,0 +1,29 @@
+# KISS-ICP odometry on the Mid-360 (D-007). Ranges from docs/data.md,
+# "Livox LiDAR messages, Whole sequence":
+# min_range 1.0 m removes returns fixed to the sensor: 10.3% of points lie
+# within 0.3 m (housing or mount) and a few more up to 0.55 m (robot). Ground
+# starts at 1.5 m and is kept. The sensor sees nothing beyond 100 m.
+# Other values are KISS-ICP v1.3.0 defaults, written out so a run does not
+# change if a new release changes its defaults. voxel_size is max_range / 100,
+# the value KISS-ICP's own loader would choose.
+bag: data/raw/Outdoor01.bag
+topic: /livox/mid360/lidar
+frame: mid360
+output_dir: outputs/kiss_icp
+
+kiss_icp:
+  data:
+    max_range: 100.0  # m
+    min_range: 1.0  # m
+    deskew: true
+  mapping:
+    voxel_size: 1.0  # m
+    max_points_per_voxel: 20
+  registration:
+    max_num_iterations: 500
+    convergence_criterion: 0.0001
+    max_num_threads: 0  # 0: all cores
+  adaptive_threshold:
+    fixed_threshold: null  # null: adaptive
+    initial_threshold: 2.0  # m
+    min_motion_th: 0.1  # m

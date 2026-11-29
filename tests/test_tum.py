@@ -9,7 +9,7 @@ import pytest
 from scipy.spatial.transform import Rotation
 
 from m3dgr.core.types import Trajectory
-from m3dgr.io.tum import format_stamp_ns, write_tum
+from m3dgr.io.tum import format_stamp_ns, parse_stamp_ns, read_tum, write_tum
 
 
 @pytest.mark.parametrize(
@@ -56,3 +56,54 @@ def test_write_tum(tmp_path: Path) -> None:
     values = [float(v) for v in second[1:]]
     assert values[:3] == [1.5, -2.0, 0.1]
     np.testing.assert_allclose(values[3:], [0.0, 0.0, np.sin(yaw / 2), np.cos(yaw / 2)], atol=1e-15)
+
+
+@pytest.mark.parametrize(
+    ("text", "stamp_ns"),
+    [("0", 0), ("1.5", 1_500_000_000), ("1735900000.123456789", 1_735_900_000_123_456_789)],
+)
+def test_parse_stamp_ns_is_exact(text: str, stamp_ns: int) -> None:
+    assert parse_stamp_ns(text) == stamp_ns
+
+
+@pytest.mark.parametrize("text", ["-1.0", "1e9", "1.0000000001", "abc", ""])
+def test_parse_stamp_ns_rejects(text: str) -> None:
+    with pytest.raises(ValueError, match="decimal seconds"):
+        parse_stamp_ns(text)
+
+
+def random_trajectory(n: int = 50) -> Trajectory:
+    rng = np.random.default_rng(3)
+    T = np.tile(np.eye(4), (n, 1, 1))
+    T[:, :3, :3] = Rotation.random(n, rng=rng).as_matrix()
+    T[:, :3, 3] = rng.normal(scale=100.0, size=(n, 3))
+    stamps = 1_735_900_000_000_000_000 + np.cumsum(rng.integers(1, 10**8, n))
+    return Trajectory(stamps.astype(np.int64), T, "odom", "mid360")
+
+
+def test_read_tum_round_trip(tmp_path: Path) -> None:
+    traj = random_trajectory()
+    write_tum(traj, tmp_path / "t.tum")
+    back = read_tum(tmp_path / "t.tum", "odom", "mid360")
+    np.testing.assert_array_equal(back.stamps_ns, traj.stamps_ns)  # exact
+    np.testing.assert_array_equal(back.T_world_body[:, :3, 3], traj.T_world_body[:, :3, 3])
+    # Rotations pass through a quaternion: equal to float precision.
+    np.testing.assert_allclose(back.T_world_body, traj.T_world_body, atol=1e-14)
+
+
+def test_read_tum_rejects_other_frames(tmp_path: Path) -> None:
+    write_tum(random_trajectory(), tmp_path / "t.tum")
+    with pytest.raises(ValueError, match="does not name T_world_avia"):
+        read_tum(tmp_path / "t.tum", "world", "avia")
+
+
+def test_read_tum_rejects_short_line(tmp_path: Path) -> None:
+    (tmp_path / "t.tum").write_text("1.0 0 0 0 0 0 0\n")
+    with pytest.raises(ValueError, match="expected 8 values"):
+        read_tum(tmp_path / "t.tum", "odom", "mid360")
+
+
+def test_read_tum_rejects_unsorted(tmp_path: Path) -> None:
+    (tmp_path / "t.tum").write_text("2.0 0 0 0 0 0 0 1\n1.0 0 0 0 0 0 0 1\n")
+    with pytest.raises(ValueError, match="strictly increasing"):
+        read_tum(tmp_path / "t.tum", "odom", "mid360")
