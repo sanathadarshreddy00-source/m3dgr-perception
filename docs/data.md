@@ -174,14 +174,61 @@ CustomPoint[] points # offset_time (uint32, ns from timebase), x, y, z (float32,
 
 | | Avia | Mid-360 |
 |---|---|---|
-| Points per scan | 24 000 | 19 968 – 20 160 |
+| Points per scan (sample) | 24 000 | 19 968 – 20 160 |
 | Laser lines | 6 (0–5) | 4 (0–3) |
 | `offset_time` range | 0 – 99.84 ms | 0 – 101.3 ms |
 | `timebase` | **LiDAR's own clock**, a constant ≈ 1 735 887 530.0225 s behind `header.stamp` (±200 ns over the sample) | equal to `header.stamp` (±200 ns) |
 
 **Consequence:** each point's time should be computed as
 `header.stamp + offset_time` for both LiDARs, never from `timebase`. That is
-what scan deskewing needs.
+what scan deskewing needs. `m3dgr.io.livox` reads scans this way.
+
+### Whole sequence
+
+Every scan of both LiDARs, read from the raw bag with `m3dgr.io.livox`
+(`scripts/measure_lidar_scans.py`, outputs in `outputs/lidar_stats/`).
+[measured]
+
+| | Avia | Mid-360 |
+|---|---|---|
+| Scans | 4 115 | 4 116 |
+| Points per scan, placeholders included | 24 000 always | 19 776 – 20 256 |
+| `(0, 0, 0)` placeholders, whole sequence | 58.7% | 63.7% |
+| `(0, 0, 0)` placeholders, per scan | 27 – 77% | 37 – 75% |
+| Scans with no real point | 0 | 0 |
+| Interval between `header.stamp`s | 99.8 – 100.7 ms | 98.2 – 101.7 ms |
+| `header.stamp` always increasing | yes | yes |
+| Sweep length (largest `offset_time`) | 94.3 – 99.9 ms | 77.8 – 101.9 ms |
+| Range of real points: min / median / max | 1.00 / 18.8 / 444 m | 0.098 / 3.8 / 100.0 m |
+| Real points beyond 100 m | 5.7% | 0 (largest 99.998 m) |
+| Real points within 0.3 m | 0 | **10.3%** |
+| Real points within 1 m | 3 of 40.7 million | 10.5% |
+
+**Points fixed relative to the sensor.** Points within 2 m were binned into
+5 cm cells in the sensor frame, and cells filled in at least half of the scans
+were kept. While the robot moves, only the robot itself and flat ground near it
+stay fixed relative to the sensor. [measured] on every 10th scan; the
+interpretation is [inferred]:
+
+- **Mid-360, within 0.25 m:** 27 cells filled in every scan, 0.08–0.22 m from
+  the sensor horizontally. This is the 10.3% of points within 0.3 m above:
+  probably the sensor's own housing or mount.
+- **Mid-360, 0.3–0.55 m:** 7 cells, up to 0.33 m above the sensor. Probably
+  part of the robot.
+- **Mid-360, 1.5–2 m:** 459 cells on one plane, `z = 0.530 x + 0.013 y − 0.935`
+  in the sensor frame (RMS residual 0.015 m): the ground. The plane's slope
+  means the **Mid-360 is tilted by about 28°** about its y axis, with its
+  origin about 0.83 m above the ground. Its z axis is therefore not vertical.
+- **Avia, 1.6–2 m ahead:** 67 cells, all at z = −0.375 m (5 cm cells): level
+  ground about 0.35–0.40 m below the sensor. Nothing closer than 1 m.
+
+**Consequences for LiDAR odometry:**
+- Points within about 1 m must be removed from the Mid-360. They move with the
+  sensor, so ICP would read them as evidence of no motion. The ground beyond
+  1.5 m is fixed in the world and is kept.
+- Real-time decoding is tight. Decoding one scan with rosbags took 100 ms
+  (Mid-360) and 114 ms (Avia) on average, bag reading included, and 240 ms at
+  the 95th percentile. That is about the length of one sweep.
 
 **ROS 2 conversion:** both `livox_ros_driver/CustomMsg` and
 `livox_ros_driver2/CustomMsg` must be defined in the ROS 2 environment. The bag
@@ -228,8 +275,8 @@ GPL-3.0. `/ublox_driver/receiver_lla` uses a standard type and does play.
 **Observation, from 2 scans only:** in the first two scans of each LiDAR, about
 68% of the points are exactly `(0, 0, 0)`: 69.5% and 68.1% for the Avia, 67.4%
 and 68.0% for the Mid-360. [inferred] These are probably placeholder points for
-missing returns. They must be filtered before SLAM, and their rate over the
-whole sequence is still to be measured.
+missing returns. Over the whole sequence the share is 58.7% (Avia) and 63.7%
+(Mid-360); see "Livox LiDAR messages, Whole sequence".
 
 ## Calibration [M3DGR]
 

@@ -458,3 +458,10 @@ enforcement that cannot be skipped.
   list of checks that can drift from the hooks.
 - *`amannn/action-semantic-pull-request` for the title:* a third-party action
   given a token, for a check the existing hook already does.
+
+**Update, 2026-11-29: naming rules and scipy types.**
+- Ruff's `N803` and `N806` are turned off for the whole project. They require
+  lowercase argument and variable names, which conflicts with naming
+  transforms `T_a_b` (rule 6).
+- `scipy-stubs` is a dev dependency: scipy ships without type information, so
+  strict mypy cannot check code that calls it.

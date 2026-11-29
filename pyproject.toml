@@ -7,6 +7,7 @@ dependencies = [
     "numpy>=2.5.5",
     # Reads ROS 1 / ROS 2 bags in pure Python, without a ROS install.
     "rosbags>=0.10",
+    "scipy>=1.18.1",
 ]
 
 [build-system]
@@ -23,6 +24,7 @@ dev = [
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
+    "scipy-stubs>=1.18.1.1",
 ]
 
 [tool.ruff]
@@ -45,6 +47,11 @@ select = [
     "RUF",     # ruff's own checks
     "BLE",     # blind `except Exception` (conventions rule 11)
     "T20",     # print instead of logging (conventions rule 16)
+]
+ignore = [
+    # Transforms are named T_a_b (conventions rule 6): capitals in arguments
+    # and local variables are intended.
+    "N803", "N806",
 ]
 
 [tool.mypy]

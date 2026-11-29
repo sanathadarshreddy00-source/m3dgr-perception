@@ -88,7 +88,7 @@ def test_faithful_conversion_passes(raw_bag: Path, converted_bag: Path, tmp_path
     code, report = run_verify(raw_bag, converted_bag, tmp_path / "verify.json")
     assert code == 0, report["failures"]
     assert report["passed"]
-    assert set(report["topics"]) == {"/imu", "/fix", "/livox/lidar"}
+    assert set(report["topics"]) == {"/imu", "/fix", "/livox/avia/lidar", "/livox/mid360/lidar"}
     for entry in report["topics"].values():
         assert entry["type_equal"] and entry["count_equal"] and entry["record_times_equal"]
         assert entry["sampled"] == 20  # every message of the small bag
