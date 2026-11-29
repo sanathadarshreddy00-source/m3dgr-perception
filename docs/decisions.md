@@ -465,3 +465,64 @@ enforcement that cannot be skipped.
   transforms `T_a_b` (rule 6).
 - `scipy-stubs` is a dev dependency: scipy ships without type information, so
   strict mypy cannot check code that calls it.
+
+---
+
+## D-015: KISS-ICP runs: YAML configs, pose stamps, run records
+
+**Date:** 2026-11-29 · **Status:** accepted
+
+**Context.** The first pipeline stage needs a config format (conventions
+rule 15), a rule for which time a pose belongs to, and a record of each run
+(rule 3). The choices apply to the stages that follow.
+
+**Decision.**
+- **Configs are YAML files** in `configs/`, read into pydantic models that
+  reject unknown keys and have no defaults. Every value is written in the
+  file, so a typo fails at once and a run is fully described by its config.
+  The KISS-ICP section mirrors `kiss_icp.config.KISSConfig` v1.3.0, and every
+  section of it is passed explicitly: `KISSConfig` is a pydantic-settings
+  model, so a section left out could be filled from `KISS_ICP_*` environment
+  variables (a test shows the override is real).
+- **Each pose is stamped at its scan's last point**, `header.stamp` plus the
+  largest `offset_time`, about 100 ms after `header.stamp`. KISS-ICP deskews
+  each scan to its end (checked in its v1.3.0 source), so the pose it
+  estimates is the sensor's pose at that moment. On a simulated scene over
+  five seeds, the RMS position error was 1.3–2.4 cm with this stamp and
+  7.5–10.5 cm with `header.stamp`. Deskewing is therefore required by the
+  config model.
+- **One run, one new folder**, `outputs/kiss_icp/<config>_<UTC>_<commit>/`,
+  never overwritten. It holds the trajectory (TUM, `T_odom_<lidar>`), a copy
+  of the config and `run.json`: commit, whether the tree was dirty, the
+  input's recorded SHA-256, versions, point counts and timings. The command
+  refuses a bag that is not listed in `data/SHA256SUMS`. Results that go into
+  `experiments/` come from a clean commit.
+- **The ROS 1 bag is read directly**, not the MCAP copy: it is the original,
+  and the Livox reader already handles both message types (D-013).
+
+**Alternatives.**
+- *KISS-ICP's own configs and `kiss_icp_pipeline`:* its models ignore unknown
+  keys and it fills missing values with defaults. Its bag loader reads only
+  `sensor_msgs/PointCloud2` topics, so it cannot read the Livox messages at
+  all (checked in the v1.3.0 source).
+- *Hydra or OmegaConf:* config composition and command-line overrides are not
+  needed yet (rule 12), and overrides would make a run harder to reproduce
+  from its saved config alone.
+- *TOML:* also readable, but YAML is what ROS 2 parameter files use, so one
+  format covers both.
+
+**Consequences.**
+- New dependencies: kiss-icp 1.3.0 (MIT), PyYAML, and types-PyYAML for mypy.
+  KISS-ICP ships no type information, so mypy skips that package alone
+  (`pyproject.toml`).
+- **Known KISS-ICP behaviours, not changed:**
+  - The first scan cannot be deskewed, because there is no motion estimate
+    yet. If the robot moves during it, every later pose carries a constant
+    offset of about half a sweep (5 cm and 0.6° in the simulated test).
+    Outdoor01 starts with the robot standing still.
+  - Point times are rescaled to [0, 1] within each scan, and each scan is
+    deskewed as if it lasted a whole frame. Mid-360 sweeps range from 77.8 to
+    101.9 ms (median 99.9 ms); a short sweep is then over-corrected. How
+    often this happens, and how much it matters, was not measured.
+- Repeat runs with all cores agree to about 10⁻¹³ m but are not
+  bit-identical (experiments/2026-11-29_kiss-icp-baseline.md).
