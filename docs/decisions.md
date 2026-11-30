@@ -276,6 +276,35 @@ past.
 
 The pixi fallback is not needed.
 
+**Update, 2026-11-30: relocatable uv environment.** Renaming the project
+folder broke the uv environment and the git hooks:
+- The launchers in `.venv/Scripts` (pytest, ruff, mypy, pre-commit) store the
+  absolute path of the venv's Python. After the rename, `uv run pytest` failed
+  with "uv trampoline failed to canonicalize script path". `uv run python`
+  still worked, because `python.exe` refers to uv's Python install, which did
+  not move.
+- `pre-commit install` writes the absolute path of the Python that ran it
+  into `.git/hooks/`. With that path gone, the hooks look for `pre-commit` on
+  PATH, which is not installed there, so commits fail.
+
+Decision:
+- The venv is created with `uv venv --relocatable`. Its launchers then find
+  Python relative to their own location. Tested on a clone: after
+  `uv venv --relocatable` and `uv sync`, the folder was renamed, and
+  `uv run pytest`, ruff and mypy still worked. `uv sync` keeps the setting
+  (`relocatable = true` in `.venv/pyvenv.cfg`).
+- The hooks cannot be made relocatable, because pre-commit has no option for
+  it. The README tells you to rerun `uv run pre-commit install` after a move.
+
+Alternatives:
+- *Calling tools as `python -m <tool>` in the hooks:* also survives a move,
+  but it changes every hook entry and still leaves the shell commands broken.
+- *Installing pre-commit globally* (`uv tool install`), so the hooks find it
+  on PATH: its version would then not be pinned in `uv.lock`.
+
+Not tested: whether uv keeps the setting if it ever recreates the venv on its
+own, for example after a Python version change.
+
 ---
 
 ## D-011: Bag conversion with rosbags, to MCAP

@@ -61,8 +61,9 @@ Python tools run on Windows through [uv](https://docs.astral.sh/uv/); ROS 2
 runs in Docker (`compose.yaml`).
 
 ```
+uv venv --relocatable              # once per clone: a venv that survives moving the folder
 uv sync                            # install the package and dev tools, as pinned in uv.lock
-uv run pre-commit install          # once per clone: run the checks on every commit
+uv run pre-commit install          # once per clone, and again after moving the folder
 uv run pre-commit run --all-files  # all checks, by hand
 uv run ruff check .                # lint
 uv run ruff format .               # format
@@ -73,6 +74,12 @@ uv run pytest -m slow              # tests on the real data in data/raw
 
 Tool settings are in `pyproject.toml` and `.pre-commit-config.yaml`; the
 reasons are in [docs/decisions.md](docs/decisions.md) (D-014).
+
+**After moving or renaming the folder**, run `uv run pre-commit install`
+again. The git hooks store the venv's absolute path; until they are
+reinstalled, every commit fails. If the venv was created without
+`--relocatable`, recreate it first with `uv venv --relocatable --clear` and
+`uv sync` (D-010).
 
 ## Running the stages
 
