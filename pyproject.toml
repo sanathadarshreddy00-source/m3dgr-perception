@@ -1,7 +1,7 @@
 [project]
 name = "m3dgr-perception"
 version = "0.0.0"
-description = "Multi-sensor trajectory estimation and 3D reconstruction on M3DGR Outdoor01"
+description = "Multi-sensor localisation and trajectory estimation on M3DGR Outdoor01"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "kiss-icp>=1.3.0",

@@ -555,3 +555,74 @@ rule 15), a rule for which time a pose belongs to, and a record of each run
     often this happens, and how much it matters, was not measured.
 - Repeat runs with all cores agree to about 10⁻¹³ m but are not
   bit-identical (experiments/2026-11-29_kiss-icp-baseline.md).
+
+---
+
+## D-016: Scope: localisation and trajectory estimation
+
+**Date:** 2026-11-30 · **Status:** accepted. Supersedes D-009. Amends D-008
+and goal 3 of the original charter.
+
+**Context.** The charter had three goals: trajectory estimation, 3D
+reconstruction from images and LiDAR, and a live ROS 2 system. No independent
+ground-truth geometry is known to exist for Outdoor01, so reconstruction
+accuracy could not have been measured against a reference. The project
+focuses on localisation instead.
+
+**Decision.**
+- **3D reconstruction is dropped.** This supersedes D-009 (nerfstudio,
+  Open3D). The only maps kept are those the localisation methods produce
+  anyway. They are shown for inspection, and their geometric accuracy is not
+  evaluated.
+- **The methods are arranged to compare sensors, and the effect of adding an
+  IMU:**
+
+  | | Without IMU | With IMU |
+  |---|---|---|
+  | LiDAR, Mid-360 and Avia separately | KISS-ICP | FAST-LIO2 |
+  | Camera, D435i RGB-D | ORB-SLAM3, RGB-D | ORB-SLAM3, RGB-D-inertial |
+
+  plus wheel odometry (`/odom`) as the baseline and COLMAP global
+  Structure-from-Motion as the offline, scale-free case. KISS-ICP and
+  FAST-LIO2 stay as decided in D-007.
+- **ORB-SLAM3 is added.** It uses the D435i's RGB, its aligned depth and the
+  camera's IMU. It is GPL-3.0, so it is run as an external tool (D-003). How
+  it is built, and the calibration it needs, are decided at its stage.
+- **COLMAP: global mapper only.** This amends D-008, which planned to compare
+  the incremental and global mappers. The incremental mapper is too slow for
+  a sequence of this length (12 338 RGB frames before subsampling).
+- **Loop closure.** KISS-ICP and FAST-LIO2 are odometry and do not close
+  loops; ORB-SLAM3 does. The robot ends 1.32 m from where it started
+  (docs/data.md), so loop closure has something to correct. A LiDAR method
+  with loop closure is open and is chosen later.
+- **IMUs are used only inside fusion methods.** Integrating a 6-axis IMU on
+  its own to get position drifts much faster than any of the methods above.
+  This is not measured on this data.
+- **Goal 3 is narrowed to localisation:** a containerised ROS 2 system that
+  replays the bag at real-time speed and runs one LiDAR(-inertial) odometry
+  method, plus one C++ node for Livox scan preprocessing (decoding, per-point
+  times, range filtering, removal of the sensor's own returns), benchmarked
+  against the Python version. Decoding in Python takes most of each 100 ms
+  scan period (experiments/2026-11-29_kiss-icp-baseline.md), so the node
+  addresses a measured bottleneck.
+
+**Alternatives.**
+- *Keep reconstruction as a goal:* broader, but without a geometric reference
+  its accuracy could only be judged by eye.
+- *Drop goal 3 as well:* faster, but C++ and ROS 2 are skills this project is
+  meant to build.
+- *Compare the incremental and global COLMAP mappers:* the incremental mapper
+  is too slow at this size.
+
+**Consequences.**
+- The README goals are rewritten. The old goal 2 is removed; deployment and
+  engineering practice become goals 2 and 3.
+- The GPU image (D-010) is no longer needed for neural reconstruction. Whether
+  COLMAP needs it, for feature extraction and matching on the GPU, is decided
+  at the COLMAP stage.
+- The repository keeps the name `m3dgr-perception`.
+- ORB-SLAM3 needs inputs that are not settled yet:
+  - `calibration.md` gives IMU noise parameters only for the Avia and
+    Mid-360 IMUs, not for the camera IMU (docs/data.md).
+  - The time offset between the camera and its IMU is unknown.
+  - The RGB camera is rolling shutter (D-008).

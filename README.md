@@ -1,4 +1,4 @@
-# M3DGR Outdoor01: Multi-Sensor Trajectory Estimation and 3D Reconstruction
+# M3DGR Outdoor01: Multi-Sensor Localisation and Trajectory Estimation
 
 > **Status:** early implementation. Built so far: the data inventory, the
 > ROS 2 conversion, the Livox scan reader, and KISS-ICP odometry on both
@@ -10,8 +10,9 @@
 
 This project uses one recorded robot run, the `Outdoor01` sequence from the
 [M3DGR dataset](https://github.com/sjtuyinjie/M3DGR), to work through the core
-of a 3D perception stack end to end: estimating where the robot went,
-reconstructing what it saw, and running perception as a live system.
+of a localisation stack end to end: estimating where the robot went with
+several sensors and methods, measuring how well each one does, and running
+localisation as a live system.
 
 ## Data
 
@@ -26,7 +27,13 @@ The data is a single ROS 1 bag, `Outdoor01.bag` (6.5 GB, 411.6 s), plus
 - wheel odometry (`/odom`), at 20 Hz
 
 `Outdoor01.txt` holds **positions only**; orientation is not provided. It is
-derived from the RTK GNSS fix in the bag. Its accuracy is not yet established.
+derived from the RTK GNSS fix in the bag. The receiver is specified at 0.8 cm
+horizontal and 1.5 cm vertical accuracy (M3DGR), presumably for an RTK *fixed*
+solution. The bag does not record whether the solution was fixed, and the fix
+messages themselves report about 0.7 m standard deviation. KISS-ICP's distance
+from the start agrees with the reference's to 0.10 m RMS
+([first results](experiments/2026-11-29_kiss-icp-baseline.md)). The
+reference's accuracy on this run is therefore not yet established.
 
 The bag contains no calibration. Calibration comes from the M3DGR
 documentation.
@@ -98,17 +105,34 @@ uv run python scripts/sanity_check_trajectory.py     outputs/kiss_icp/<run>/traj
 ### 1. Trajectory estimation and comparison
 
 Estimate the robot's trajectory with several independent methods and compare
-each against the reference trajectory:
+each against the reference trajectory. The methods are chosen to show what
+each sensor contributes, and what adding an IMU changes (D-016):
 
-- onboard odometry (`/odom`), as provided
-- LiDAR(-inertial) SLAM, run separately on the Mid-360 and the Avia
-- image-based Structure-from-Motion (COLMAP or similar)
+| | Without IMU | With IMU |
+|---|---|---|
+| LiDAR: Mid-360 and Avia, each separately | KISS-ICP | FAST-LIO2 |
+| Camera: D435i RGB-D | ORB-SLAM3, RGB-D | ORB-SLAM3, RGB-D-inertial |
+
+Besides these:
+
+- onboard wheel odometry (`/odom`), as provided: the baseline
+- COLMAP global Structure-from-Motion on the RGB images: offline, all images
+  at once, no metric scale
+- a LiDAR method with loop closure, not yet chosen. KISS-ICP and FAST-LIO2
+  are odometry and do not close loops; ORB-SLAM3 does.
+
+The IMUs are used inside these methods, not integrated on their own. Maps
+that the methods produce are shown for inspection only; their geometric
+accuracy is not evaluated.
 
 **Success criteria**
 
 - Every method either produces a trajectory over the sequence or has a
   documented, explained failure (for example, SfM failing to initialise on
   low-parallax straight driving).
+- The reference's accuracy is established, as far as the data allows, before
+  methods are ranked against it. Differences smaller than that are not
+  reported as differences.
 - Errors reported as absolute trajectory error (ATE) and relative pose error
   (RPE), using an alignment appropriate to each method: rigid alignment for
   metric methods, similarity alignment for scale-ambiguous monocular SfM.
@@ -117,30 +141,16 @@ each against the reference trajectory:
 - The project's own metric implementation agrees with an established tool
   (`evo`) within a stated tolerance.
 
-### 2. 3D reconstruction
+### 2. Deployment as a live system
 
-Reconstruct the scene from both sensing modalities:
+Run localisation the way it would run on a robot:
 
-- **LiDAR-based:** a point-cloud map from motion-corrected scans registered
-  with estimated poses, and a surface mesh from that map.
-- **Image-based:** neural reconstruction (NeRF and 3D Gaussian splatting),
-  optionally supervised with depth.
-
-**Success criteria**
-
-- Image metrics (PSNR, SSIM, LPIPS) computed on held-out views that are
-  chosen before training and never used for model or checkpoint selection.
-- Geometric accuracy reported in metres against a stated reference, with the
-  choice of reference and its own limitations made explicit.
-- A comparison of how pose quality (reference vs. estimated trajectories)
-  affects reconstruction quality.
-
-### 3. Deployment as a live system
-
-Run the perception stack the way it would run on a robot:
-
-- a containerised ROS 2 system that replays the bag at real-time speed
-- at least one perception component written as a C++ ROS 2 node
+- a containerised ROS 2 system that replays the bag at real-time speed and
+  runs one LiDAR(-inertial) odometry method on it
+- a C++ ROS 2 node for Livox scan preprocessing: decoding, per-point times,
+  range filtering and removal of the sensor's own returns. In Python,
+  decoding alone takes most of each 100 ms scan period
+  ([first results](experiments/2026-11-29_kiss-icp-baseline.md)).
 
 **Success criteria**
 
@@ -151,7 +161,7 @@ Run the perception stack the way it would run on a robot:
 - The C++ node is benchmarked against a Python implementation of the same
   step.
 
-### 4. Engineering practice
+### 3. Engineering practice
 
 - Every environment can be rebuilt from files in this repository.
 - Each pipeline stage runs from one command, driven by a saved config.
@@ -161,7 +171,10 @@ Run the perception stack the way it would run on a robot:
 
 ## Out of scope
 
-- Developing new SLAM or reconstruction methods.
+- Developing new SLAM methods.
+- 3D reconstruction beyond the maps the methods produce: neural
+  reconstruction (NeRF, 3D Gaussian splatting), meshing and evaluating
+  geometric accuracy (D-016).
 - Running on physical robot hardware (the containers are meant to make that
   possible later, but it is not a goal here).
 - Other M3DGR sequences. They may be added later to test generalisation.
@@ -171,5 +184,3 @@ Run the perception stack the way it would run on a robot:
 
 - How accurate the reference trajectory is, and which point on the robot it
   refers to. See [docs/data.md](docs/data.md).
-- What serves as the reference for geometric accuracy, given that no
-  independent ground-truth geometry is known to exist for this sequence.
