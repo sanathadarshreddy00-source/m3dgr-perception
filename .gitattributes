@@ -7,3 +7,6 @@
 # Windows batch files use CRLF
 *.bat text eol=crlf
 *.cmd text eol=crlf
+
+# Checksum lists must use LF: `sha256sum -c` reads a CR as part of the file name
+SHA256SUMS text eol=lf
