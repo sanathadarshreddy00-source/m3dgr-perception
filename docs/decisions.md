@@ -626,3 +626,30 @@ focuses on localisation instead.
     Mid-360 IMUs, not for the camera IMU (docs/data.md).
   - The time offset between the camera and its IMU is unknown.
   - The RGB camera is rolling shutter (D-008).
+
+---
+
+## D-017: Move agent rules from CLAUDE.md to AGENTS.md
+
+**Date:** 2026-12-02 · **Status:** accepted. Amends D-004.
+
+**Context.** Development moved from Claude Code to Antigravity, which loads
+project rules from `AGENTS.md` or `GEMINI.md` rather than `CLAUDE.md`.
+D-004 placed agent-specific rules in `CLAUDE.md`.
+
+**Decision.**
+- Rename `CLAUDE.md` to `AGENTS.md` with the exact same rules.
+- Remove `CLAUDE.md` rather than keeping a pointer file.
+- Keep user profile and cross-project working style in the global user rule
+  outside this repository (`~/.gemini/config/AGENTS.md`).
+
+**Alternatives.**
+- *Keep `CLAUDE.md` as a one-line pointer:* avoids breaking Claude Code
+  sessions, but the project is no longer using Claude Code.
+- *Use `GEMINI.md`:* Antigravity-specific, whereas `AGENTS.md` is a
+  tool-neutral filename supported by multiple agents.
+
+**Consequences.**
+- Every Antigravity session in this repository loads `AGENTS.md`
+  automatically.
+- The rule text itself is unchanged; only the filename changed.
