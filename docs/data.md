@@ -18,6 +18,35 @@ Every fact here is tagged with where it comes from:
 
 To check that the raw files are unchanged, run `cd data && sha256sum -c SHA256SUMS`.
 
+### Official checksums [measured]
+
+M3DGR publishes SHA-256 checksums in
+[`checksums.txt`](https://github.com/sjtuyinjie/M3DGR/blob/main/checksums.txt),
+added to its repository on 2025-11-29 (read on 2026-11-30). **The local bag
+matches neither of its two Outdoor01 entries:**
+
+| File | SHA-256 |
+|---|---|
+| `Standard\Outdoor01.bag` in `checksums.txt` | `00a270807bca336bc5191320b9d453cefef76507850286e91063bc726c3775c8` |
+| `Standard\Outdoor01.orig.bag` in `checksums.txt` | `9d9f17bd40d3a2721a9780d0861147a19ed21fdeb3ce1686a8a059ea70cb7c0e` |
+| local `data/raw/Outdoor01.bag` | `62f0d0b3f5098b5920d3c4125313daa031b176813b472b1e685b2f98c311de77` |
+
+What does agree:
+- The size. 6 553 326 739 B is 6.10 GiB, the size M3DGR lists for Outdoor01
+  ("6.10g").
+- The content reads completely: all 16 topics and 314 576 messages, with the
+  rates and spans listed below. The reference trajectory matches the GNSS fix
+  in the bag one to one.
+- The local file was saved on 2026-05-09, after `checksums.txt` was
+  published. Its hash has not changed since the inventory.
+
+[unknown] Why the hashes differ. Possible causes: the hosted bag was replaced
+after the checksums were published; the two download mirrors (OneDrive and
+Alipan) serve different files; or the file was changed locally before its
+hash was first recorded. Only a fresh download, or the maintainers, can tell.
+Until then, results are tied to the local file by its own hash, in
+`data/SHA256SUMS`.
+
 Source: the M3DGR dataset, <https://github.com/sjtuyinjie/M3DGR>. The
 repository is MIT-licensed. Whether that license also covers the bags and
 ground-truth files, which are hosted separately, is not stated. The data is
@@ -331,3 +360,5 @@ Whether `camera` means the colour optical frame still needs to be confirmed.
 4. How the D435i colour frame relates to the `camera` frame in `calibration.md`.
 5. Content of the omnidirectional (Insta360 X4) images: format, and whether
    they are equirectangular or dual-fisheye.
+6. Why the local bag's SHA-256 differs from M3DGR's published checksums
+   (see "Official checksums").
