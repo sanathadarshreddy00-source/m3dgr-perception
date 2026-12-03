@@ -59,6 +59,8 @@ uv run python scripts/inventory_bag.py data/raw/Outdoor01.bag outputs/inventory/
 uv run python scripts/inventory_trajectory.py data/raw/Outdoor01.txt outputs/inventory/trajectory.json
 MSYS_NO_PATHCONV=1 uv run python scripts/check_gt_source.py data/raw/Outdoor01.bag \
     data/raw/Outdoor01.txt /mavros/global_position/raw/fix outputs/inventory/gt_source.json
+uv run python scripts/characterise_reference.py data/raw/Outdoor01.txt \
+    data/raw/Outdoor01.bag outputs/inventory/reference_characterisation.json
 ```
 
 `MSYS_NO_PATHCONV=1` is needed in Git Bash only. Without it, Git Bash rewrites
@@ -177,15 +179,58 @@ with identity, and the fix stream's duplicate messages were kept.
 **[unknown]**
 - The projection that was used. The 0.15 m residual is larger than the error
   of the approximation used here, so their conversion differs slightly.
-- Whether the positions are RTK *fixed* or *float*. Every message reports
-  `status = 0` (`STATUS_FIX`), which does not distinguish the two.
-- The actual accuracy. The messages report an "approximated" covariance of
-  0.49 m² horizontally (median), which is about 0.7 m standard deviation, and
-  0 vertically. M3DGR states 0.8 cm horizontal accuracy for the receiver.
-  These two figures disagree by two orders of magnitude, and neither has been
-  checked.
-- The antenna's position on the robot. M3DGR gives a GNSS → Avia offset, but
-  without saying which receiver it refers to.
+- Whether the positions are RTK *fixed* or *float* from a protocol flag alone:
+  every message reports `status = 0` (`STATUS_FIX`), which does not distinguish
+  the two. (Short-term scatter measured below matches the 0.8 cm RTK-fixed
+  specification.)
+- Slow global multipath bias, which cannot be separated from the data without an
+  independent survey.
+- Which of the two GNSS receivers the `calibration.md` GNSS → Avia offset
+  (`[-0.358, 0.086, 0.429]` m) refers to.
+
+### Characterisation: triplet structure and noise floor [measured]
+
+Run with `scripts/characterise_reference.py`
+(`outputs/inventory/reference_characterisation.json`):
+
+- **Triplet structure and cleaning rule.** All 6 174 rows form **2 058 exact
+  position triplets** (all 3 consecutive rows have identical `(x, y, z)`).
+  Taking row 0 of each triplet yields 2 058 strictly increasing 5.00 Hz fixes
+  (dt min 191.9 ms, median 200.0 ms, max 207.3 ms).
+- **Origin of the 412 shifted timestamps and 135 backward steps.** Once per
+  second (`412 / 2 058`), copies 2 and 3 of a triplet carry a `header.stamp`
+  shifted forward by 2.1–6.0 ms (median 3.0 ms), and copy 3 can fall 1–19 µs
+  before copy 2. Taking row 0 of each triplet removes both artifacts.
+- **No stale-while-moving repeats.** Across the 2 058 triplets, only 1
+  consecutive pair has identical `(x, y, z)` (at t = 6.80 s), when `/odom`
+  speed is `0.0000` m/s.
+- **Stationary noise floor.** Over the three `/odom`-verified stationary
+  intervals (`linear < 0.005` m/s and `|angular.z| < 0.005` rad/s for ≥ 2 s):
+
+  | Interval (s from start) | Fixes | Horiz RMS (max radius) | Vert std (peak-to-peak) |
+  |---|---:|---:|---:|
+  | 0.05 – 8.75 | 43 | 0.53 cm (1.22 cm) | 1.24 cm (5.50 cm) |
+  | 388.55 – 400.10 | 58 | 0.61 cm (1.23 cm) | 1.05 cm (4.20 cm) |
+  | 400.60 – 411.55 | 55 | 0.72 cm (1.39 cm) | 1.16 cm (5.00 cm) |
+
+  This matches M3DGR's 0.8 cm horizontal and 1.5 cm vertical specification.
+- **Whole-sequence smoothness.** Comparing each interior fix to the linear
+  interpolation of its two neighbours gives horizontal midpoint residuals of
+  0.73 cm (median), 1.73 cm (95th percentile) and 3.28 cm (max), and vertical
+  residuals of 0.74 cm (median) and 4.40 cm (max). There are no sudden jumps or
+  RTK-float excursions.
+- **Quantization floor.** Smallest non-zero consecutive steps are 9.24 mm in x,
+  11.09 mm in y (matching `1e-7` deg MAVLink lat/lon quantization) and 1 µm in z.
+- **Why `/mavros/global_position/raw/fix` reports `cov = 0.25–1.69 m²`.** All
+  values on the diagonal are exact squares of 0.1 increments (`0.5²` to `1.3²`)
+  with `position_covariance_type = 1` (`COVARIANCE_TYPE_APPROXIMATED`).
+  **[inferred]** This matches MAVROS's fallback of storing dimensionless
+  HDOP² in `position_covariance` rather than variance in m², explaining the
+  100× disagreement with the measured 0.5–0.7 cm scatter.
+- **Practical resolution floor.** Short-term reference precision is ~1–2 cm
+  horizontally. Differences between methods smaller than ~2 cm horizontally are
+  within the reference's noise and quantization floor and are not reported as
+  differences. Slow global multipath bias remains unmeasured.
 
 ## Livox LiDAR messages [measured]
 
@@ -350,11 +395,13 @@ Whether `camera` means the colour optical frame still needs to be confirmed.
 
 ## Open questions
 
-1. GNSS accuracy and RTK fix state for Outdoor01. This determines what an ATE
-   number against `Outdoor01.txt` can mean.
-2. Which point on the robot the reference trajectory refers to. If it is the
-   GNSS antenna, estimated trajectories must be moved to the antenna position
-   before comparison.
+1. Slow global GNSS bias and unrecorded RTK fix flag for Outdoor01: short-term
+   precision is measured at ~1–2 cm horizontally (see "Characterisation"), while
+   any slow multipath offset remains unknown without an independent survey.
+2. Which GNSS receiver the `calibration.md` offset refers to (`GNSS → avia`:
+   `[-0.358, 0.086, 0.429]` m, chaining to `[-0.2735, 0.0241, -0.2552]` m in
+   the `mid360` frame). Estimated trajectories must be moved to the antenna
+   position before comparing against `Outdoor01.txt` on turns.
 3. The timestamp of each row is the fix time. Whether that is the measurement
    time or mavros's receive time is unknown. Record − header is about 4 ms.
 4. How the D435i colour frame relates to the `camera` frame in `calibration.md`.
