@@ -10,10 +10,9 @@ reopening a settled question.
 
 1. The user designs the approach; the agent implements, tests and debugs.
    Every choice the agent makes is reported with what was chosen and why.
-2. The user writes certain core algorithms themselves: camera projection,
-   triangulation, RANSAC, ICP, Umeyama/Sim(3) alignment, ATE/RPE and similar.
-   For these, the agent sets up the scaffold and tests, then reviews and gives
-   hints. It writes the algorithm only when asked.
+2. For this project the agent implements all code, including core algorithms
+   (alignment, metrics, geometry and C++ nodes), while explaining mechanisms,
+   conventions and design choices so the user can review and judge them.
 3. Explain the mechanism before naming a tool. Briefly explain non-obvious
    parameters, coordinate conventions and numerical tricks.
 4. Commit only when the user says so, on a task branch, never directly on
