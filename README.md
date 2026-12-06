@@ -3,11 +3,14 @@
 > **Status:** early implementation. Built so far: the data inventory, the
 > ROS 2 conversion, the Livox scan reader, reference trajectory
 > characterisation, KISS-ICP odometry on both LiDARs
-> ([first results](experiments/2026-11-29_kiss-icp-baseline.md)), and the
+> ([first results](experiments/2026-11-29_kiss-icp-baseline.md)), the
 > `SE(3)`/`Sim(3)` ATE & RPE evaluation pipeline cross-checked against `evo`
-> ([baseline evaluation](experiments/2026-12-06_kiss-icp-evaluation.md)).
-> FAST-LIO2 (LiDAR-inertial) and `/odom` baseline evaluation are next. The goals
-> below state what the project sets out to do and how results will be judged.
+> ([KISS-ICP evaluation](experiments/2026-12-06_kiss-icp-evaluation.md)), and
+> the onboard `/odom` wheel-odometry baseline
+> ([wheel odom baseline](experiments/2026-12-06_wheel-odom-baseline.md)).
+> Next up: lever-arm / time-lag investigation, then FAST-LIO2 (LiDAR-inertial).
+> The goals below state what the project sets out to do and how results will be
+> judged.
 
 ## Purpose
 
@@ -98,8 +101,10 @@ writes a new folder under `outputs/` with its result, a copy of the config and
 a `run.json` record (commit, input checksum, versions, timings; D-015).
 
 ```
+uv run m3dgr-extract-odom configs/odom/outdoor01.yaml      # onboard wheel odometry (/odom)
 uv run m3dgr-kiss-icp configs/kiss_icp/mid360.yaml   # LiDAR odometry, Mid-360 (about 6 min)
 uv run m3dgr-kiss-icp configs/kiss_icp/avia.yaml     # the same for the Avia (about 8 min)
+uv run m3dgr-evaluate configs/evaluation/wheel_odom.yaml
 uv run m3dgr-evaluate configs/evaluation/kiss_icp_mid360.yaml  # SE(3) ATE, RPE, segments, plots
 uv run m3dgr-evaluate configs/evaluation/kiss_icp_avia.yaml
 ```

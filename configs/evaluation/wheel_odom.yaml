@@ -1,0 +1,14 @@
+# Evaluate the onboard wheel odometry (/odom) baseline against cleaned Outdoor01.txt.
+estimate_tum: outputs/odom/outdoor01_20261206T095633Z_1269aac/trajectory.tum
+estimate_world_frame: odom_combined
+estimate_body_frame: base_footprint
+reference_txt: data/raw/Outdoor01.txt
+bag: data/raw/Outdoor01.bag
+odom_topic: /odom
+output_dir: outputs/evaluation
+with_scale: false
+lever_arm_body_m: [0.0, 0.0, 0.0]
+rpe_deltas_m: [10.0, 50.0]
+segment_thresholds:
+  min_moving_speed_mps: 0.05  # m/s
+  min_turn_rate_radps: 0.10  # rad/s (~5.7 deg/s)

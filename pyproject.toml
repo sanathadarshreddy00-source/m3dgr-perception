@@ -16,6 +16,7 @@ dependencies = [
 [project.scripts]
 m3dgr-kiss-icp = "m3dgr.cli.kiss_icp:main"
 m3dgr-evaluate = "m3dgr.cli.evaluate:main"
+m3dgr-extract-odom = "m3dgr.cli.extract_odom:main"
 
 [build-system]
 requires = ["uv_build>=0.10,<0.11"]

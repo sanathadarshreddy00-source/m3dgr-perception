@@ -1,0 +1,6 @@
+# Extract onboard wheel odometry (/odom) from Outdoor01.bag as a TUM baseline.
+bag: data/raw/Outdoor01.bag
+topic: /odom
+world_frame: odom_combined
+body_frame: base_footprint
+output_dir: outputs/odom
