@@ -194,6 +194,8 @@ def save_comparison_plots(
     runs: dict[str, EvaluationOutputs],
     out_path: Path,
     title: str = "Trajectory evaluation comparison",
+    *,
+    log_scale: bool = False,
 ) -> Path:
     """Save a multi-method comparison plot (ATE over time and metric summary bars)."""
     if not runs:
@@ -217,7 +219,11 @@ def save_comparison_plots(
     ax_time.set_xlabel("Time from first matched fix [s]")
     ax_time.set_ylabel("Position ATE [m]")
     ax_time.set_title("ATE over time")
-    ax_time.set_ylim(bottom=0.0)
+    if log_scale:
+        ax_time.set_yscale("log")
+        ax_time.set_ylim(bottom=0.01)
+    else:
+        ax_time.set_ylim(bottom=0.0)
     ax_time.grid(True, alpha=0.3)
     ax_time.legend(loc="best", fontsize=8)
 
@@ -243,19 +249,24 @@ def save_comparison_plots(
         bars = ax_bar.bar(x + offset, vals, width, label=label)
         for bar in bars:
             h = bar.get_height()
+            label_text = f"{h:.2f}" if h >= 1.0 else f"{h:.3f}"
             ax_bar.text(
                 bar.get_x() + bar.get_width() / 2,
                 h,
-                f"{h:.3f}",
+                label_text,
                 ha="center",
                 va="bottom",
-                fontsize=7.5,
+                fontsize=7.0,
             )
 
     ax_bar.set_xticks(x, metric_names)
     ax_bar.set_ylabel("RMS error [m]")
     ax_bar.set_title("RMS summary across metrics and segments")
-    ax_bar.set_ylim(bottom=0.0, top=max_val * 1.18 if max_val > 0.0 else 1.0)
+    if log_scale:
+        ax_bar.set_yscale("log")
+        ax_bar.set_ylim(bottom=0.01, top=max_val * 2.2 if max_val > 0.0 else 1.0)
+    else:
+        ax_bar.set_ylim(bottom=0.0, top=max_val * 1.18 if max_val > 0.0 else 1.0)
     ax_bar.grid(True, axis="y", alpha=0.3)
     ax_bar.legend(loc="best", fontsize=8)
 
