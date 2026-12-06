@@ -1,0 +1,17 @@
+# Evaluate the KISS-ICP Mid-360 baseline against cleaned Outdoor01.txt (D-018).
+# lever_arm_body_m stays zero here: applying the calibration.md GNSS->avia
+# offset chained into mid360 degrades Mid-360 ATE RMS (0.168 m -> 0.340 m), and
+# which receiver calibration.md refers to is unconfirmed (docs/data.md).
+estimate_tum: outputs/kiss_icp/mid360_20261129T103930Z_aace908/trajectory.tum
+estimate_world_frame: odom
+estimate_body_frame: mid360
+reference_txt: data/raw/Outdoor01.txt
+bag: data/raw/Outdoor01.bag
+odom_topic: /odom
+output_dir: outputs/evaluation
+with_scale: false
+lever_arm_body_m: [0.0, 0.0, 0.0]
+rpe_deltas_m: [10.0, 50.0]
+segment_thresholds:
+  min_moving_speed_mps: 0.05  # m/s
+  min_turn_rate_radps: 0.10  # rad/s (~5.7 deg/s)

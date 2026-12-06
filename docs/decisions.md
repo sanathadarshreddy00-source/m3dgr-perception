@@ -653,3 +653,40 @@ D-004 placed agent-specific rules in `CLAUDE.md`.
 - Every Antigravity session in this repository loads `AGENTS.md`
   automatically.
 - The rule text itself is unchanged; only the filename changed.
+
+---
+
+## D-018: Trajectory evaluation pipeline, `evo` cross-check and plots
+
+**Date:** 2026-12-06 · **Status:** accepted
+
+**Context.** Goal 1 requires computing ATE and RPE in our own code, breaking
+errors down by trajectory segment, agreeing with `evo` within a stated
+tolerance, and saving reproducible evaluation outputs and plots.
+
+**Decision.**
+- **Own implementation in `m3dgr.core.evaluation`, cross-checked against
+  `evo` 1.38.3:** `evo` is added as a `dev` dependency only (GPL-3.0+, run
+  only in tests — no `evo` code is copied into `src/`, D-003).
+  `tests/test_evo_agreement.py` verifies `1e-12` agreement on Umeyama
+  (`SE(3)` and `Sim(3)`), ATE, and distance RPE (noting `evo`'s default 10%
+  `rel_delta_tol` includes tail pairs shorter than `delta_m` unless tightened).
+- **Motion-segment breakdown from `/odom`:** timestamps are labelled
+  `stationary` (`linear_speed < 0.05 m/s`), `turning` (`linear_speed >= 0.05 m/s`
+  and `|angular_z| >= 0.10 rad/s`), or `straight` (remaining moving samples).
+  Thresholds live explicitly in `configs/evaluation/*.yaml` (no code defaults).
+- **Lever arm is explicit in config and left at `[0, 0, 0]` for baselines:**
+  an exploratory check showed the `calibration.md` `GNSS → avia` offset
+  improves Avia slightly at 0 ms (`0.238 -> 0.198 m`) but doubles Mid-360 ATE
+  (`0.168 -> 0.340 m`) and interacts with an apparent ~100–250 ms along-track
+  time shift. No unconfirmed offset is baked in silently.
+- **Visualisations with `matplotlib`:** `matplotlib` is added as a runtime
+  dependency; `m3dgr-evaluate` saves three headless PNG plots (`trajectory_xy.png`,
+  `ate_over_time.png`, `error_breakdown.png`) inside each gitignored
+  `outputs/evaluation/<run>/` folder alongside `metrics.json`, `config.yaml`,
+  and `run.json`.
+
+**Consequences.**
+- `uv.lock` pins `matplotlib` (runtime) and `evo` (dev-only).
+- Every future method (`/odom`, FAST-LIO2, ORB-SLAM3, COLMAP) runs through the
+  same `m3dgr-evaluate` command and produces comparable metrics and plots.

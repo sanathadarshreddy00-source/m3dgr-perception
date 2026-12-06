@@ -1,10 +1,13 @@
 # M3DGR Outdoor01: Multi-Sensor Localisation and Trajectory Estimation
 
 > **Status:** early implementation. Built so far: the data inventory, the
-> ROS 2 conversion, the Livox scan reader, and KISS-ICP odometry on both
-> LiDARs ([first results](experiments/2026-11-29_kiss-icp-baseline.md)).
-> Trajectory metrics (ATE, RPE) are next. The goals below state what the
-> project sets out to do and how results will be judged.
+> ROS 2 conversion, the Livox scan reader, reference trajectory
+> characterisation, KISS-ICP odometry on both LiDARs
+> ([first results](experiments/2026-11-29_kiss-icp-baseline.md)), and the
+> `SE(3)`/`Sim(3)` ATE & RPE evaluation pipeline cross-checked against `evo`
+> ([baseline evaluation](experiments/2026-12-06_kiss-icp-evaluation.md)).
+> FAST-LIO2 (LiDAR-inertial) and `/odom` baseline evaluation are next. The goals
+> below state what the project sets out to do and how results will be judged.
 
 ## Purpose
 
@@ -97,7 +100,8 @@ a `run.json` record (commit, input checksum, versions, timings; D-015).
 ```
 uv run m3dgr-kiss-icp configs/kiss_icp/mid360.yaml   # LiDAR odometry, Mid-360 (about 6 min)
 uv run m3dgr-kiss-icp configs/kiss_icp/avia.yaml     # the same for the Avia (about 8 min)
-uv run python scripts/sanity_check_trajectory.py     outputs/kiss_icp/<run>/trajectory.tum mid360 data/raw/Outdoor01.txt     outputs/kiss_icp/<run>/sanity.json               # checks against the reference
+uv run m3dgr-evaluate configs/evaluation/kiss_icp_mid360.yaml  # SE(3) ATE, RPE, segments, plots
+uv run m3dgr-evaluate configs/evaluation/kiss_icp_avia.yaml
 ```
 
 ## Goals

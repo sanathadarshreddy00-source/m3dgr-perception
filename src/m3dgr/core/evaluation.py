@@ -15,6 +15,11 @@ from numpy.typing import NDArray
 
 from m3dgr.core.types import ROTATION_TOLERANCE, Trajectory
 
+SEGMENT_STATIONARY = "stationary"
+SEGMENT_STRAIGHT = "straight"
+SEGMENT_TURNING = "turning"
+SEGMENT_ORDER = (SEGMENT_STATIONARY, SEGMENT_STRAIGHT, SEGMENT_TURNING)
+
 
 def _require(condition: bool, message: str) -> None:
     if not condition:
@@ -304,3 +309,118 @@ def compute_rpe_distance(
     ref_disp = ref_xyz_m[j_idx] - ref_xyz_m[i_idx]
     errors_m = np.linalg.norm(est_disp - ref_disp, axis=1)
     return _summarise_errors(errors_m)
+
+
+def apply_lever_arm(
+    trajectory: Trajectory,
+    p_body_target_m: NDArray[np.float64],
+    target_frame: str,
+) -> Trajectory:
+    """Shift pose origins from ``trajectory.body_frame`` to a rigidly attached ``target_frame``.
+
+    Computes ``p_world_target = R_world_body @ p_body_target_m + t_world_body``
+    while keeping pose orientations and timestamps unchanged.
+
+    Args:
+        trajectory: Input trajectory ``T_world_body``.
+        p_body_target_m: ``(3,)`` float64 coordinates of ``target_frame``'s
+            origin expressed in ``trajectory.body_frame``, in metres.
+        target_frame: Name of the target rigid body frame.
+    """
+    _require(bool(target_frame), "target_frame must not be empty")
+    _require(
+        p_body_target_m.dtype == np.float64 and p_body_target_m.shape == (3,),
+        f"p_body_target_m must be float64 (3,), "
+        f"got {p_body_target_m.dtype} {p_body_target_m.shape}",
+    )
+    _require(bool(np.isfinite(p_body_target_m).all()), "p_body_target_m must be finite")
+    T = trajectory.T_world_body.copy()
+    T[:, :3, 3] = T[:, :3, 3] + np.einsum("nij,j->ni", T[:, :3, :3], p_body_target_m)
+    return Trajectory(
+        stamps_ns=trajectory.stamps_ns,
+        T_world_body=T,
+        world_frame=trajectory.world_frame,
+        body_frame=target_frame,
+    )
+
+
+def classify_segments(
+    stamps_ns: NDArray[np.int64],
+    odom_stamps_ns: NDArray[np.int64],
+    linear_speed_mps: NDArray[np.float64],
+    angular_speed_radps: NDArray[np.float64],
+    *,
+    min_moving_speed_mps: float,
+    min_turn_rate_radps: float,
+) -> NDArray[np.str_]:
+    """Label each timestamp ``stationary``, ``straight``, or ``turning`` from wheel odometry.
+
+    Linearly interpolates ``linear_speed_mps`` (m/s) and ``angular_speed_radps``
+    (rad/s) at ``stamps_ns`` using ``int64`` offsets from ``odom_stamps_ns[0]``.
+    """
+    _require(
+        bool(np.isfinite(min_moving_speed_mps)) and min_moving_speed_mps > 0.0,
+        "min_moving_speed_mps must be finite and > 0",
+    )
+    _require(
+        bool(np.isfinite(min_turn_rate_radps)) and min_turn_rate_radps > 0.0,
+        "min_turn_rate_radps must be finite and > 0",
+    )
+    n_odom = len(odom_stamps_ns)
+    _require(n_odom >= 2, f"need at least 2 odometry samples, got {n_odom}")
+    _require(
+        odom_stamps_ns.dtype == np.int64 and odom_stamps_ns.shape == (n_odom,),
+        f"odom_stamps_ns must be int64 ({n_odom},)",
+    )
+    _require(
+        bool((np.diff(odom_stamps_ns) > 0).all()),
+        "odom_stamps_ns must be strictly increasing",
+    )
+    _require(
+        stamps_ns.dtype == np.int64 and stamps_ns.ndim == 1 and len(stamps_ns) >= 1,
+        "stamps_ns must be non-empty 1D int64",
+    )
+    for name, arr in (
+        ("linear_speed_mps", linear_speed_mps),
+        ("angular_speed_radps", angular_speed_radps),
+    ):
+        _require(
+            arr.dtype == np.float64 and arr.shape == (n_odom,),
+            f"{name} must be float64 ({n_odom},), got {arr.dtype} {arr.shape}",
+        )
+        _require(bool(np.isfinite(arr).all()), f"{name} must be finite")
+
+    t0 = odom_stamps_ns[0]
+    t_odom_rel = (odom_stamps_ns - t0).astype(np.float64)
+    t_query_rel = (stamps_ns - t0).astype(np.float64)
+    v = np.interp(t_query_rel, t_odom_rel, linear_speed_mps)
+    w = np.interp(t_query_rel, t_odom_rel, angular_speed_radps)
+    labels: NDArray[np.str_] = np.where(
+        v < min_moving_speed_mps,
+        SEGMENT_STATIONARY,
+        np.where(w >= min_turn_rate_radps, SEGMENT_TURNING, SEGMENT_STRAIGHT),
+    )
+    return labels
+
+
+def breakdown_by_segment(
+    errors_m: NDArray[np.float64],
+    labels: NDArray[np.str_],
+) -> dict[str, ErrorStats]:
+    """Group per-sample errors in metres by segment label in canonical order."""
+    _require(
+        errors_m.dtype == np.float64 and errors_m.ndim == 1 and len(errors_m) >= 1,
+        "errors_m must be non-empty 1D float64",
+    )
+    _require(bool(np.isfinite(errors_m).all()), "errors_m must be finite")
+    _require(bool((errors_m >= 0.0).all()), "errors_m must be non-negative")
+    _require(labels.shape == errors_m.shape, "labels and errors_m must have matching 1D shape")
+    unknown = set(np.unique(labels).tolist()) - set(SEGMENT_ORDER)
+    _require(not unknown, f"unknown segment labels: {sorted(unknown)}")
+
+    result: dict[str, ErrorStats] = {}
+    for seg in SEGMENT_ORDER:
+        mask = labels == seg
+        if bool(mask.any()):
+            result[seg] = _summarise_errors(errors_m[mask])
+    return result

@@ -9,7 +9,13 @@ import pytest
 from scipy.spatial.transform import Rotation
 
 from m3dgr.core.types import Trajectory
-from m3dgr.io.tum import format_stamp_ns, parse_stamp_ns, read_tum, write_tum
+from m3dgr.io.tum import (
+    format_stamp_ns,
+    parse_stamp_ns,
+    read_reference_triplets,
+    read_tum,
+    write_tum,
+)
 
 
 @pytest.mark.parametrize(
@@ -107,3 +113,39 @@ def test_read_tum_rejects_unsorted(tmp_path: Path) -> None:
     (tmp_path / "t.tum").write_text("2.0 0 0 0 0 0 0 1\n1.0 0 0 0 0 0 0 1\n")
     with pytest.raises(ValueError, match="strictly increasing"):
         read_tum(tmp_path / "t.tum", "odom", "mid360")
+
+
+def test_read_reference_triplets_collapses_shifted_triplets(tmp_path: Path) -> None:
+    path = tmp_path / "ref.txt"
+    path.write_text(
+        "\n".join(
+            [
+                "10.000000 0.0 0.0 0.0 0 0 0 1",
+                "10.000000 0.0 0.0 0.0 0 0 0 1",
+                "10.000000 0.0 0.0 0.0 0 0 0 1",
+                "10.200000 0.2 0.1 -0.05 0 0 0 1",
+                "10.203005 0.2 0.1 -0.05 0 0 0 1",
+                "10.203000 0.2 0.1 -0.05 0 0 0 1",
+            ]
+        )
+        + "\n"
+    )
+    traj, raw_rows = read_reference_triplets(path)
+    assert raw_rows == 6
+    assert len(traj) == 2
+    assert traj.world_frame == "enu"
+    assert traj.body_frame == "gnss"
+    np.testing.assert_array_equal(traj.stamps_ns, [10_000_000_000, 10_200_000_000])
+    np.testing.assert_allclose(traj.T_world_body[:, :3, 3], [[0.0, 0.0, 0.0], [0.2, 0.1, -0.05]])
+
+
+def test_read_reference_triplets_rejects_invalid_triplets(tmp_path: Path) -> None:
+    bad_len = tmp_path / "bad_len.txt"
+    bad_len.write_text("1.0 0 0 0 0 0 0 1\n1.0 0 0 0 0 0 0 1\n")
+    with pytest.raises(ValueError, match="triplet size"):
+        read_reference_triplets(bad_len)
+
+    bad_xyz = tmp_path / "bad_xyz.txt"
+    bad_xyz.write_text("1.0 0 0 0 0 0 0 1\n1.0 1 0 0 0 0 0 1\n1.0 0 0 0 0 0 0 1\n")
+    with pytest.raises(ValueError, match="identical"):
+        read_reference_triplets(bad_xyz)
