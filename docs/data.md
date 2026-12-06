@@ -37,15 +37,13 @@ What does agree:
 - The content reads completely: all 16 topics and 314 576 messages, with the
   rates and spans listed below. The reference trajectory matches the GNSS fix
   in the bag one to one.
-- The local file was saved on 2026-05-09, after `checksums.txt` was
-  published. Its hash has not changed since the inventory.
-
-[unknown] Why the hashes differ. Possible causes: the hosted bag was replaced
-after the checksums were published; the two download mirrors (OneDrive and
-Alipan) serve different files; or the file was changed locally before its
-hash was first recorded. Only a fresh download, or the maintainers, can tell.
-Until then, results are tied to the local file by its own hash, in
-`data/SHA256SUMS`.
+- **[measured, 2026-12-06]** A fresh download from M3DGR's official OneDrive
+  `Outdoor01.bag` link hashed to
+  `62f0d0b3f5098b5920d3c4125313daa031b176813b472b1e685b2f98c311de77` — bit-for-bit
+  identical to `data/raw/Outdoor01.bag`. The local bag therefore matches M3DGR's
+  live OneDrive distribution; the mismatch is between the live file and GitHub
+  `checksums.txt`. Until an independent `00a27080...` copy is seen, results are
+  pinned to `data/SHA256SUMS`.
 
 Source: the M3DGR dataset, <https://github.com/sjtuyinjie/M3DGR>. The
 repository is MIT-licensed. Whether that license also covers the bags and
@@ -393,19 +391,46 @@ them is built.
 the bag's `frame_id` values (`camera_color_optical_frame`, `livox_frame`, …).
 Whether `camera` means the colour optical frame still needs to be confirmed.
 
+### Verified extrinsic discrepancies [measured]
+
+Run with `scripts/diagnose_lever_arm.py`
+(`outputs/diagnostics/lever_arm_diagnostics.json`, full write-up in
+`experiments/2026-12-06_lever-arm-and-extrinsics.md`):
+
+- **`avia → mid360` (`calibration.md` §1.7):** Static point-cloud ICP across
+  the three stopped intervals (`2–5 s`, `225–228 s`, `398–401 s`, 5 cm voxels)
+  measures `p_avia(mid360) = [-0.153, +0.080, +0.533]` m (start) and
+  `[-0.185, +0.057, +0.535]` m (end) with a **2.9°** rotation difference vs
+  `calibration.md` (`[+0.008, +0.048, +0.503]` m), reducing median cloud-to-cloud
+  error from `17.4–22.3 cm` to `4.6–7.0 cm`. Upstream M3DGR issue `#24` reports
+  the same stationary `avia → mid360` misalignment on `GNSS-denial01`.
+- **GNSS lever arm in level Avia coordinates:** Drift-free 2D turn-window
+  least squares (`> 25°` heading change over 3–8 s) recovers
+  `gnss − avia = [-0.224, -0.034]` m (vs `[-0.358, +0.086]` m in
+  `calibration.md`; M3DGR issue `#27` notes the ambiguity between `C-RTK9Ps` and
+  `C-RTK2HP`) and `gnss − mid360 = [-0.068, -0.139]` m. Their difference
+  (`avia − mid360 = [+0.156, -0.105]` m) closes the triangle with direct
+  `avia − mid360` turns (`[+0.156, -0.096]` m) and static ICP.
+- **Time sync:** ENU angular-rate cross-correlation shows `/odom`, Mid-360, and
+  Avia are aligned within `±10 ms` (`r = 0.853–0.991`), and 5 s joint
+  `(lever, dt)` LS estimates `ref_lag = +8.6 ms` (Mid-360) and `+16.6 ms`
+  (Avia).
+
 ## Open questions
 
 1. Slow global GNSS bias and unrecorded RTK fix flag for Outdoor01: short-term
    precision is measured at ~1–2 cm horizontally (see "Characterisation"), while
    any slow multipath offset remains unknown without an independent survey.
-2. Which GNSS receiver the `calibration.md` offset refers to (`GNSS → avia`:
-   `[-0.358, 0.086, 0.429]` m, chaining to `[-0.2735, 0.0241, -0.2552]` m in
-   the `mid360` frame). Estimated trajectories must be moved to the antenna
-   position before comparing against `Outdoor01.txt` on turns.
-3. The timestamp of each row is the fix time. Whether that is the measurement
-   time or mavros's receive time is unknown. Record − header is about 4 ms.
+2. Horizontal RTK lever arm is now measured (`gnss − avia ≈ [-0.224, -0.034]` m,
+   `gnss − mid360 ≈ [-0.068, -0.139]` m in level Avia axes), whereas the vertical
+   component and which physical receiver `calibration.md` §1.7 measured remain
+   unconfirmed without rig CAD/photos. Per **D-019**, baseline evaluations keep
+   `lever_arm_body_m = [0, 0, 0]` to avoid fitting to `Outdoor01.txt`.
+3. The timestamp of each row is the fix time. Joint 5 s motion-window fits
+   bound `Outdoor01.txt` lag relative to the LiDARs at ~9–17 ms (no 100+ ms lag).
 4. How the D435i colour frame relates to the `camera` frame in `calibration.md`.
 5. Content of the omnidirectional (Insta360 X4) images: format, and whether
    they are equirectangular or dual-fisheye.
-6. Why the local bag's SHA-256 differs from M3DGR's published checksums
-   (see "Official checksums").
+6. Resolved for local integrity: `data/raw/Outdoor01.bag` matches M3DGR's live
+   official OneDrive release bit-for-bit (`62f0d0b3...c311de77`). Why upstream
+   GitHub `checksums.txt` still lists `00a27080...` remains unknown upstream.
