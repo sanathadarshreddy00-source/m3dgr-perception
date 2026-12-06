@@ -728,3 +728,57 @@ out a large clock offset (`-10 ms` peak lag, `r = 0.853–0.991`).
 - Baseline and SLAM evaluation configs stay at `lever_arm_body_m: [0.0, 0.0, 0.0]`.
 - Comparing Avia vs Mid-360 methods on `Outdoor01` accounts explicitly for the
   ~0.10–0.13 m lever-arm floor rather than misattributing it to SLAM drift.
+
+---
+
+## D-020: Locked-in trajectory-recovery lineup and license boundary
+
+**Date:** 2026-12-06 · **Status:** accepted. Updates D-008, D-016.
+
+**Context.** After completing wheel `/odom`, KISS-ICP baselines, and lever-arm
+diagnostics, we finalised the full set of trajectory-recovery algorithms on
+`Outdoor01` and audited every upstream project's actual `LICENSE` file so the
+repository's MIT license (D-003) stays clean.
+
+**Decision.**
+- **Locked-in 9-method benchmark lineup:**
+
+  | # | Method | Sensors & Mode | Upstream License | Execution Boundary |
+  |---|---|---|---|---|
+  | 1 | Wheel `/odom` | Encoders (dead reckoning) | MIT (repo code) | `uv` on Windows |
+  | 2 | `KISS-ICP` | Mid-360 / Avia (LiDAR-only ICP odometry) | MIT | `uv` on Windows |
+  | 3 | `FAST-LIO2` (`Ericsii/FAST_LIO_ROS2`) | Mid-360+IMU / Avia+IMU (IEKF) | GPL-2.0 | External ROS 2 Jazzy container |
+  | 4 | `KISS-SLAM` (`PRBonn/kiss-slam`) | Mid-360 / Avia (LiDAR + `MapClosures`) | MIT | External tool / container |
+  | 5 | `GLIM` (`koide3/glim` core) | Mid-360+IMU / Avia+IMU (factor graph) | MIT *(check any extensions)* | External ROS 2 Jazzy container |
+  | 6 | `FAST-LIVO2` (`hku-mars/FAST-LIVO2`) | LiDAR + IMU + D435i RGB (direct LIVO) | GPL-2.0 | External ROS 2 container |
+  | 7 | `ORB-SLAM3` (`UZ-SLAMLab/ORB_SLAM3`) | D435i RGB-D (+ IMU) | GPL-3.0 | External Linux Docker container |
+  | 8 | `COLMAP` 4.x (`global_mapper`) | D435i RGB (offline global SfM, `Sim(3)`) | BSD-3-Clause | External Linux/GPU container |
+  | 9 | `MASt3R-SLAM` | D435i RGB (zero-shot on Colab Pro, `Sim(3)`) | CC-BY-NC-SA 4.0 *(weights)* | External Colab Pro (non-commercial eval) |
+
+- **Strict Option A external-tool boundary (D-003):** Zero copyleft (GPL-2.0 /
+  GPL-3.0) or non-commercial (`CC-BY-NC-SA 4.0`) source code, weights, or linked
+  binaries are ever copied into this MIT repository. Dockerfiles/scripts fetch
+  and build external tools cleanly inside containers or Colab, and the repo
+  communicates only over ROS topics or plain-text `.tum` trajectories.
+- **Standalone GLOMAP superseded by COLMAP 4.x:** Standalone `colmap/glomap`
+  was archived upstream in March 2026 and integrated natively into COLMAP 4.x
+  (`global_mapper`), matching D-008/D-016 with no functional change.
+- **Wheel + IMU + LiDAR state-estimation fusion:** Deferred for now until core
+  single- and multi-sensor SLAM baselines are complete.
+- **No fine-tuning on `Outdoor01`:** Learned methods (`MASt3R-SLAM`) run strictly
+  zero-shot using pretrained weights so comparison against geometry-based
+  methods stays free of data leakage.
+
+**Alternatives.**
+- *Permissive-only stack (MIT/BSD):* Replacing `FAST-LIO2`, `FAST-LIVO2`,
+  `ORB-SLAM3`, and `MASt3R-SLAM` with `DLIO` (MIT), `RTAB-Map`/`stella_vslam`
+  (BSD), and `DROID-SLAM` (BSD-3)/`DPVO` (MIT) avoids copyleft/NC tools
+  altogether, at the cost of dropping the industry-standard LiDAR-inertial and
+  visual benchmarks. Rejected for this benchmark since external container
+  isolation preserves the repo's MIT license cleanly.
+
+**Consequences.**
+- `MASt3R-SLAM` outputs are evaluated strictly for non-commercial research and
+  portfolio benchmarking, never trained on `Outdoor01`.
+- Every method writes standard TUM poses (`int64` ns stamps) evaluated through the
+  same `m3dgr-evaluate` pipeline (`lever_arm_body_m = [0, 0, 0]`, D-019).

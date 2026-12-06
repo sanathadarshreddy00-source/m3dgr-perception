@@ -70,7 +70,7 @@ files = ["src", "scripts", "tests"]
 # Tests import the scripts they test as top-level modules.
 mypy_path = "scripts"
 # Imports ROS 2 (rclpy, rosbag2_py), which exists only in the ROS container.
-exclude = ['scripts/ros2_dump_messages.py']
+exclude = ['scripts/ros2_dump_messages.py', 'scripts/ros2_fast_lio2_bridge.py']
 strict = true
 
 [[tool.mypy.overrides]]
