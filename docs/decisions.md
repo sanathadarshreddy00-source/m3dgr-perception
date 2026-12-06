@@ -690,3 +690,41 @@ tolerance, and saving reproducible evaluation outputs and plots.
 - `uv.lock` pins `matplotlib` (runtime) and `evo` (dev-only).
 - Every future method (`/odom`, FAST-LIO2, ORB-SLAM3, COLMAP) runs through the
   same `m3dgr-evaluate` command and produces comparable metrics and plots.
+
+---
+
+## D-019: Evaluation lever-arm protocol and verified extrinsic discrepancies
+
+**Date:** 2026-12-06 · **Status:** accepted. Amends D-018 on lever-arm policy.
+
+**Context.** `calibration.md` §1.7 lists `GNSS antenna → avia = [-0.358, 0.086, 0.429]` m
+and `avia → mid360 = [0.2596, -0.0426, -0.4311]` m, but diagnostics on `Outdoor01`
+(`scripts/diagnose_lever_arm.py`, `experiments/2026-12-06_lever-arm-and-extrinsics.md`)
+show both extrinsics disagree with the recorded data (matching upstream M3DGR
+issues `#24` and `#27`): static point-cloud ICP puts Mid-360 ~16 cm behind Avia
+and tilted `~2.9°` vs `calibration.md`, while drift-free turn windows put the RTK
+antenna at `[-0.224, -0.034]` m relative to Avia and `[-0.068, -0.139]` m relative
+to Mid-360 in level Avia axes. Applying `calibration.md`'s lever arm worsens
+Mid-360 ATE from `0.168 m` to `0.340 m`, and angular-rate cross-correlation rules
+out a large clock offset (`-10 ms` peak lag, `r = 0.853–0.991`).
+
+**Decision.**
+- **Keep `lever_arm_body_m = [0, 0, 0]` for all primary reported ATE/RPE metrics.**
+  Fitting lever arms directly against `Outdoor01.txt` and reporting those adjusted
+  numbers as headline scores would leak reference information into evaluation;
+  `calibration.md`'s offset is demonstrably invalid on `Outdoor01`.
+- **Report the physical lever-arm floor alongside ATE and pair with RPE.** State
+  clearly (~0.22 m antenna offset for Avia, ~0.15 m for Mid-360, inducing
+  ~0.10–0.13 m SE(3) ATE on this 180° loop; empirical turn-compensated ATE is
+  ~0.130 m for both KISS-ICP baselines) and include distance RPE when comparing
+  algorithms across sensors with different mounting offsets.
+- **Verify any cross-sensor `calibration.md` extrinsic against bag data first.**
+  Single-LiDAR FAST-LIO2 uses each LiDAR's internal built-in IMU transform
+  (`avia → avia_imu` / `mid360 → mid360_imu`) and is unaffected by the
+  `avia → mid360` bracket discrepancy; any future multi-sensor fusion (e.g.
+  LiDAR-to-camera) must verify its extrinsic on `Outdoor01` before use.
+
+**Consequences.**
+- Baseline and SLAM evaluation configs stay at `lever_arm_body_m: [0.0, 0.0, 0.0]`.
+- Comparing Avia vs Mid-360 methods on `Outdoor01` accounts explicitly for the
+  ~0.10–0.13 m lever-arm floor rather than misattributing it to SLAM drift.
