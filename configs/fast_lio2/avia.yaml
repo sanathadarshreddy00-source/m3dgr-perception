@@ -1,0 +1,53 @@
+# FAST-LIO2 parameters for Livox Avia + built-in IMU on M3DGR Outdoor01.
+# Built-in extrinsic T_avia_imu is from M3DGR calibration.md §1.6 (identity R).
+# Subscribes to /livox/avia/lidar_v2, relayed in memory from /livox/avia/lidar
+# (livox_ros_driver/CustomMsg -> livox_ros_driver2/CustomMsg, D-013).
+/**:
+    ros__parameters:
+        use_sim_time: true
+        feature_extract_enable: false
+        point_filter_num: 3
+        max_iteration: 3
+        filter_size_surf: 0.5
+        filter_size_map: 0.5
+        cube_side_length: 1000.0
+        runtime_pos_log_enable: false
+        map_file_path: ""
+
+        common:
+            lid_topic: "/livox/avia/lidar_v2"
+            imu_topic: "/livox/avia/imu"
+            time_sync_en: false
+            time_offset_lidar_to_imu: 0.0
+
+        preprocess:
+            lidar_type: 1       # 1: Livox CustomMsg
+            scan_line: 6
+            blind: 1.0          # m; matches KISS-ICP min_range
+            timestamp_unit: 3   # 3: nanoseconds
+            scan_rate: 10
+
+        mapping:
+            acc_cov: 0.1
+            gyr_cov: 0.1
+            b_acc_cov: 0.0001
+            b_gyr_cov: 0.0001
+            fov_degree: 90.0
+            det_range: 450.0
+            extrinsic_est_en: false
+            extrinsic_T: [0.04165, 0.02326, -0.0284]
+            extrinsic_R: [1.0, 0.0, 0.0,
+                          0.0, 1.0, 0.0,
+                          0.0, 0.0, 1.0]
+
+        publish:
+            path_en: false
+            effect_map_en: false
+            map_en: false
+            scan_publish_en: false
+            dense_publish_en: false
+            scan_bodyframe_pub_en: false
+
+        pcd_save:
+            pcd_save_en: false
+            interval: -1

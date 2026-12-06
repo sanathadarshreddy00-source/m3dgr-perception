@@ -1,0 +1,15 @@
+# Evaluate FAST-LIO2 Mid-360 (camera_init -> mid360_imu) against cleaned Outdoor01.txt (D-019).
+# lever_arm_body_m stays zero here per D-019 (empirical lever-arm floor ~0.10-0.13 m).
+estimate_tum: outputs/fast_lio2/mid360_20261206T122307Z_b90e3e4/trajectory.tum
+estimate_world_frame: camera_init
+estimate_body_frame: mid360_imu
+reference_txt: data/raw/Outdoor01.txt
+bag: data/raw/Outdoor01.bag
+odom_topic: /odom
+output_dir: outputs/evaluation
+with_scale: false
+lever_arm_body_m: [0.0, 0.0, 0.0]
+rpe_deltas_m: [10.0, 50.0]
+segment_thresholds:
+  min_moving_speed_mps: 0.05  # m/s
+  min_turn_rate_radps: 0.10  # rad/s (~5.7 deg/s)

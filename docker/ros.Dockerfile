@@ -14,8 +14,28 @@ RUN apt-get update \
         build-essential \
         cmake \
         git \
+        libeigen3-dev \
+        libpcl-dev \
         python3-colcon-common-extensions \
+        python3-dev \
+        ros-jazzy-pcl-conversions \
+        ros-jazzy-pcl-ros \
+        ros-jazzy-ros2bag \
         ros-jazzy-rosbag2-storage-mcap \
+        ros-jazzy-tf2-eigen \
+        ros-jazzy-tf2-ros \
+        ros-jazzy-visualization-msgs \
     && rm -rf /var/lib/apt/lists/*
+
+# Build external GPL-2.0 FAST-LIO2 (D-003, D-007) against MIT Livox message
+# definitions in an isolated container workspace; never copied into the repo.
+ARG FAST_LIO_ROS2_COMMIT=2fffc570a25d0df172720bac034fbdb6a13d2162
+COPY ros2_ws/src/livox_ros_driver /opt/fast_lio_ws/src/livox_ros_driver
+COPY ros2_ws/src/livox_ros_driver2 /opt/fast_lio_ws/src/livox_ros_driver2
+RUN git clone https://github.com/Ericsii/FAST_LIO_ROS2.git /opt/fast_lio_ws/src/FAST_LIO_ROS2 \
+    && git -C /opt/fast_lio_ws/src/FAST_LIO_ROS2 checkout "${FAST_LIO_ROS2_COMMIT}" \
+    && git -C /opt/fast_lio_ws/src/FAST_LIO_ROS2 submodule update --init --recursive \
+    && sed -i '/-std=c++14/d' /opt/fast_lio_ws/src/FAST_LIO_ROS2/CMakeLists.txt \
+    && bash -c "source /opt/ros/jazzy/setup.bash && cd /opt/fast_lio_ws && MAKEFLAGS='-j2' colcon build --executor sequential --cmake-args -DCMAKE_BUILD_TYPE=Release"
 
 WORKDIR /ws
