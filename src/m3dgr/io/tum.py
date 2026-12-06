@@ -90,3 +90,64 @@ def read_tum(path: Path, world_frame: str, body_frame: str) -> Trajectory:
         world_frame=world_frame,
         body_frame=body_frame,
     )
+
+
+TRIPLET_SIZE = 3
+TUM_COLUMNS = 8
+
+
+def read_reference_triplets(
+    path: Path,
+    world_frame: str = "enu",
+    body_frame: str = "gnss",
+) -> tuple[Trajectory, int]:
+    """Read an ``Outdoor01.txt``-style reference file where each fix is repeated three times.
+
+    Validates that rows form consecutive ``(x, y, z)`` triplets and keeps the
+    first row of each triplet (removing the 1 Hz duplicate-stamp shift; see
+    ``docs/data.md``).
+
+    Returns:
+        ``(trajectory, raw_row_count)`` where ``trajectory`` holds the cleaned
+        5 Hz positions with identity orientations.
+
+    Raises:
+        ValueError: If the file is empty, malformed, not divisible into exact
+            position triplets, or has non-increasing triplet timestamps.
+    """
+    rows = [
+        ln.split()
+        for ln in path.read_text().splitlines()
+        if ln.strip() and not ln.lstrip().startswith("#")
+    ]
+    if not rows:
+        raise ValueError(f"{path}: no trajectory rows")
+    for number, fields in enumerate(rows, start=1):
+        if len(fields) != TUM_COLUMNS:
+            raise ValueError(f"{path}: row {number} has {len(fields)} columns, expected 8")
+    if len(rows) % TRIPLET_SIZE != 0:
+        raise ValueError(
+            f"{path}: row count {len(rows)} is not divisible by triplet size {TRIPLET_SIZE}"
+        )
+
+    stamps_raw = np.array([parse_stamp_ns(r[0]) for r in rows], dtype=np.int64)
+    xyz_raw = np.array([[float(v) for v in r[1:4]] for r in rows], dtype=np.float64)
+    xyz_triplets = xyz_raw.reshape(-1, TRIPLET_SIZE, 3)
+    same_xyz = (xyz_triplets[:, 1:, :] == xyz_triplets[:, :1, :]).all(axis=(1, 2))
+    if not bool(same_xyz.all()):
+        bad_idx = int(np.flatnonzero(~same_xyz)[0])
+        raise ValueError(f"{path}: triplet {bad_idx} does not share identical (x, y, z)")
+
+    stamps = stamps_raw[::TRIPLET_SIZE]
+    xyz = xyz_raw[::TRIPLET_SIZE]
+    T = np.tile(np.eye(4, dtype=np.float64), (len(stamps), 1, 1))
+    T[:, :3, 3] = xyz
+    return (
+        Trajectory(
+            stamps_ns=stamps,
+            T_world_body=T,
+            world_frame=world_frame,
+            body_frame=body_frame,
+        ),
+        len(rows),
+    )
