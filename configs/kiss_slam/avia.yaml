@@ -1,0 +1,39 @@
+# KISS-SLAM (KISS-ICP + MapClosures pose-graph SLAM) on the Avia (D-021).
+# Frontend odometry parameters are identical to configs/kiss_icp/avia.yaml so
+# the comparison isolates the effect of submap loop closure alone.
+# splitting_distance is 40.0 m (instead of upstream 100.0 m default) so the 346 m
+# Outdoor01 loop splits into ~8-9 local maps for MapClosures overlap detection.
+bag: data/raw/Outdoor01.bag
+topic: /livox/avia/lidar
+frame: avia
+output_dir: outputs/kiss_slam
+
+kiss_slam:
+  odometry:
+    data:
+      max_range: 100.0  # m
+      min_range: 1.0  # m
+      deskew: true
+    mapping:
+      voxel_size: 1.0  # m
+      max_points_per_voxel: 20
+    registration:
+      max_num_iterations: 500
+      convergence_criterion: 0.0001
+      max_num_threads: 0  # 0: all cores
+    adaptive_threshold:
+      fixed_threshold: null  # null: adaptive
+      initial_threshold: 2.0  # m
+      min_motion_th: 0.1  # m
+  local_mapper:
+    voxel_size: 0.5  # m
+    splitting_distance: 40.0  # m
+  loop_closer:
+    overlap_threshold: 0.4
+    detector:
+      density_map_resolution: 0.5  # m
+      density_threshold: 0.05
+      hamming_distance_threshold: 50
+      inliers_threshold: 5
+  pose_graph_optimizer:
+    max_iterations: 10

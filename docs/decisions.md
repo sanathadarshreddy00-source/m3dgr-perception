@@ -782,3 +782,43 @@ repository's MIT license (D-003) stays clean.
   portfolio benchmarking, never trained on `Outdoor01`.
 - Every method writes standard TUM poses (`int64` ns stamps) evaluated through the
   same `m3dgr-evaluate` pipeline (`lever_arm_body_m = [0, 0, 0]`, D-019).
+
+---
+
+## D-021: KISS-SLAM isolated Linux container and submap splitting
+
+**Date:** 2026-12-06 · **Status:** accepted
+
+**Context.** `PRBonn/kiss-slam` (`v0.0.2`, MIT) provides `KISS-ICP` +
+`MapClosures` (`v2.2.0`, MIT) pose-graph loop closure, giving a direct ablation
+against `KISS-ICP`. Attempting `uv add kiss-slam>=0.0.2` on Windows Python 3.12
+failed for two reasons: (1) `map-closures>=2.1.0` constrains `scipy<1.18.0`,
+conflicting with the host environment's `scipy>=1.18.1`; and (2) `kiss-slam`
+`v0.0.2` publishes only `manylinux` x86_64 and `macosx` arm64 wheels (its source
+distribution fails against `scikit-build-core>=0.8`), and pulls `open3d` (~200 MB
+including `plotly`/`dash`/Jupyter extras). In addition, `kiss-slam`'s default
+`splitting_distance: 100.0 m` would split `Outdoor01`'s 346 m loop into only
+~3 submaps.
+
+**Decision.**
+- **Run `kiss-slam==0.0.2` in a dedicated `python:3.12-slim-bookworm` container
+  (`docker/kiss_slam.Dockerfile`, `compose.yaml` service `kiss-slam`):** keeps
+  `pyproject.toml`, `uv.lock`, host tests, and CI unchanged while reusing
+  `m3dgr.io.livox` and `m3dgr.io.tum` via `PYTHONPATH=/ws/src`.
+- **Keep identical frontend parameters to `KISS-ICP` and set
+  `splitting_distance: 40.0 m`:** matches `configs/kiss_icp/{mid360,avia}.yaml`
+  for a controlled loop-closure ablation while creating 7 local maps across
+  `Outdoor01` so `MapClosures` can test return-leg overlap.
+
+**Alternatives.**
+- *Downgrading `scipy<1.18` in `pyproject.toml` and building `kiss-slam` from
+  source on Windows:* still fails on `scikit-build-core` and adds ~200 MB of
+  `open3d` GUI/Jupyter transitive packages into the main environment.
+- *Keeping `splitting_distance: 100.0 m`:* too coarse for a 346 m trajectory to
+  form separate start and return-leg local maps.
+
+**Consequences.**
+- Host dependencies (`pyproject.toml`, `uv.lock`) remain untouched and MIT-clean.
+- Reproducing KISS-SLAM runs uses `bash scripts/run_kiss_slam.sh <mid360|avia>`,
+  and `scripts/container_kiss_slam.py` lazily imports `kiss_slam` so YAML config
+  validation still runs natively under `pytest` on Windows.

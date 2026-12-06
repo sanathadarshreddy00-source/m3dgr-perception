@@ -12,3 +12,13 @@ services:
       # Raw data is mounted read-only, so nothing in a container can modify it
       # (docs/conventions.md, rule 1).
       - ./data/raw:/ws/data/raw:ro
+
+  kiss-slam:
+    build:
+      context: .
+      dockerfile: docker/kiss_slam.Dockerfile
+    image: m3dgr/kiss-slam:py312
+    working_dir: /ws
+    volumes:
+      - .:/ws
+      - ./data/raw:/ws/data/raw:ro
