@@ -22,3 +22,13 @@ services:
     volumes:
       - .:/ws
       - ./data/raw:/ws/data/raw:ro
+
+  glim:
+    build:
+      context: .
+      dockerfile: docker/glim.Dockerfile
+    image: m3dgr/glim:jazzy
+    working_dir: /ws
+    volumes:
+      - .:/ws
+      - ./data/raw:/ws/data/raw:ro

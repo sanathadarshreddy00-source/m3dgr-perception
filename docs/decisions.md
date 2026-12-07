@@ -822,3 +822,54 @@ including `plotly`/`dash`/Jupyter extras). In addition, `kiss-slam`'s default
 - Reproducing KISS-SLAM runs uses `bash scripts/run_kiss_slam.sh <mid360|avia>`,
   and `scripts/container_kiss_slam.py` lazily imports `kiss_slam` so YAML config
   validation still runs natively under `pytest` on Windows.
+
+---
+
+## D-022: GLIM isolated ROS 2 Jazzy CPU container, PointCloud2 adapter, and DISPLACEMENT submapping
+
+**Date:** 2026-12-07 · **Status:** accepted
+
+**Context.** `koide3/glim` (`v1.2.2`, MIT) provides tightly-coupled LiDAR-inertial
+factor-graph SLAM (`libodometry_estimation_cpu.so`, `libsub_mapping.so`,
+`libglobal_mapping.so`), completing the 4-method LiDAR benchmark (`D-020`).
+Integrating it on `Outdoor01` required solving three practical constraints:
+(1) installing ROS 2 binaries without polluting host `uv.lock` or
+`docker/ros.Dockerfile`; (2) `glim_rosbag` requires `sensor_msgs/msg/PointCloud2`
+plus `sensor_msgs/msg/Imu`, whereas `data/interim/Outdoor01_ros2` stores Livox
+`CustomMsg` scans (with Mid-360 IMU in `g` and Avia IMU in `m/s²`); and
+(3) upstream CPU `config_sub_mapping_cpu.json` defaults (`OVERLAP` keyframing +
+1-level VGICP `0.2` sampling) formed oversized `368–567`-frame submaps on
+Mid-360 with `< 0.1` inter-submap overlap and `0` long-range loops (`1.888 m`
+ATE, `Z = 1.865 m`).
+
+**Decision.**
+- **Isolated `docker/glim.Dockerfile` (`m3dgr/glim:jazzy`, `compose.yaml` service `glim`):**
+  Installs `ros-jazzy-glim` (`1.2.2`, MIT), `ros-jazzy-glim-ros` (`1.2.2`, MIT),
+  `libgtsam-points-dev` (`1.2.2`), and `libgtsam-notbb-dev` (`4.3.0`) in CPU
+  mode on pinned `ros:jazzy-ros-base-noble` from the Koide3 Ubuntu 24.04 PPA.
+  `extension_modules` excludes GUI viewers (`libstandard_viewer.so`,
+  `librviz_viewer.so`) so headless container runs succeed cleanly.
+- **Offline vectorized `PointCloud2` MCAP cache (`scripts/prepare_glim_bag.py`):**
+  Unpacks Livox `CustomMsg` CDR arrays in NumPy, strips `(0, 0, 0)` placeholder
+  points, writes `x, y, z, intensity, time` (`float32`, relative seconds) plus
+  verbatim IMU messages to gitignored `outputs/glim/_cache/{mid360,avia}` so
+  `glim_rosbag` replays deterministically offline (`auto_quit:=true`).
+- **Sensor-verified extrinsics & uniform `DISPLACEMENT` submapping (`configs/glim/{mid360,avia}/`):**
+  Keep `distance_near_thresh: 1.0` and `distance_far_thresh: 100.0`, set
+  `acc_scale: 9.80665` (Mid-360) and `1.0` (Avia), set `T_lidar_imu` as the
+  inverse of `FAST-LIO2`'s `T_imu_lidar` (`p_lidar = T_lidar_imu * p_imu`), and
+  use `DISPLACEMENT` keyframing (`0.5 m` / `0.5 rad`) + 2-level global VGICP
+  (`0.5` sampling) identically across both sensors.
+
+**Alternatives.**
+- *Live `PointCloud2` relay over ROS 2 `1.0x` playback:* reintroduces real-time
+  CPU scheduling variance and queue drops (cf. `D-013` / Avia CDR experience);
+  offline MCAP caching makes `glim_rosbag` deterministic and reusable.
+- *Tuning Mid-360 and Avia separately or adding `glim_ext` flat-earth factors:*
+  rejected so both sensors run under the same principled geometric+IMU graph.
+
+**Consequences.**
+- Host `pyproject.toml`, `uv.lock`, and `docker/ros.Dockerfile` stay unchanged.
+- `DISPLACEMENT` submapping cuts Mid-360 ATE 4.1× (`1.888 -> 0.459 m`,
+  `72` long-range loops, `Δz = +0.014 m`) and Avia ATE from `0.367 -> 0.254 m`
+  (`48` long-range loops, `0.140 m` under the `D-019` empirical lever-arm check).
