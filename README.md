@@ -1,207 +1,66 @@
-# M3DGR Outdoor01: Multi-Sensor Localisation and Trajectory Estimation
+# M3DGR Outdoor01: Multi-Sensor Localisation & Trajectory Recovery
 
-> **Status:** early implementation. Built so far: the data inventory, the
-> ROS 2 conversion, the Livox scan reader, reference trajectory
-> characterisation, KISS-ICP odometry on both LiDARs
-> ([first results](experiments/2026-11-29_kiss-icp-baseline.md)), the
-> `SE(3)`/`Sim(3)` ATE & RPE evaluation pipeline cross-checked against `evo`
-> ([KISS-ICP evaluation](experiments/2026-12-06_kiss-icp-evaluation.md)), the
-> onboard `/odom` wheel-odometry baseline
-> ([wheel odom baseline](experiments/2026-12-06_wheel-odom-baseline.md)), the
-> lever-arm / extrinsic / bag-SHA diagnostics
-> ([extrinsics diagnostic](experiments/2026-12-06_lever-arm-and-extrinsics.md)),
-> and FAST-LIO2 LiDAR-inertial odometry on both LiDARs
-> ([FAST-LIO2 evaluation](experiments/2026-12-06_fast-lio2-evaluation.md)).
-> Next up: KISS-SLAM & GLIM (LiDAR loop closure), then ORB-SLAM3, COLMAP 4.x,
-> FAST-LIVO2, and MASt3R-SLAM (D-020).
-> The goals below state what the project sets out to do and how results will be
-> judged.
+End-to-end localisation benchmark on the [M3DGR](https://github.com/sjtuyinjie/M3DGR) `Outdoor01` sequence (`411.6 s`, `~346 m` loop) comparing LiDAR-only, LiDAR-inertial, and visual SLAM methods against RTK-GNSS reference positions under a single reproducible evaluation pipeline.
 
-## Purpose
+> **Status:** Complete 8-way LiDAR & LiDAR-inertial suite (`KISS-ICP`, `KISS-SLAM`, `FAST-LIO2`, `GLIM`) + wheel `/odom` baseline evaluated and cross-checked against `evo`. Next up: visual / LIVO methods (`FAST-LIVO2`, `ORB-SLAM3`, `COLMAP 4.x`, zero-shot `MASt3R-SLAM`; [D-020](docs/decisions.md)) and live C++ ROS 2 deployment.
 
-This project uses one recorded robot run, the `Outdoor01` sequence from the
-[M3DGR dataset](https://github.com/sjtuyinjie/M3DGR), to work through the core
-of a localisation stack end to end: estimating where the robot went with
-several sensors and methods, measuring how well each one does, and running
-localisation as a live system.
+## LiDAR Benchmark Results (`Outdoor01`, `SE(3)`, `lever_arm = 0`)
 
-## Data
+| Method | Mode / Backend | 5 Hz path | ATE RMS | RPE 10 m | RPE 50 m | Report |
+|---|---|---:|---:|---:|---:|---|
+| **Reference** (`Outdoor01.txt`) | RTK GNSS triplets | 345.85 m | — | — | — | [docs/data.md](docs/data.md) |
+| **Wheel `/odom`** | Encoders (dead reckoning) | 345.82 m | 53.33 m | 8.62 m | 34.31 m | [wheel-odom](experiments/2026-12-06_wheel-odom-baseline.md) |
+| **KISS-ICP Mid-360** | LiDAR ICP odometry | 370.2 m | **0.168 m** | 0.115 m | 0.248 m | [kiss-icp](experiments/2026-12-06_kiss-icp-evaluation.md) |
+| **KISS-SLAM Mid-360** | LiDAR ICP + 1 `MapClosure` | 368.3 m | 0.188 m | 0.111 m | **0.230 m** | [kiss-slam](experiments/2026-12-06_kiss-slam-evaluation.md) |
+| **FAST-LIO2 Mid-360** | LiDAR + IMU (IESKF) | **345.8 m** | 0.218 m | **0.108 m** | 0.250 m | [fast-lio2](experiments/2026-12-06_fast-lio2-evaluation.md) |
+| **GLIM Mid-360** | Factor graph + 72 loops | 345.5 m | 0.459 m | 0.207 m | 0.663 m | [glim](experiments/2026-12-07_glim-evaluation.md) |
+| **KISS-ICP Avia** | LiDAR ICP odometry | 378.2 m | 0.238 m | 0.139 m | 0.313 m | [kiss-icp](experiments/2026-12-06_kiss-icp-evaluation.md) |
+| **KISS-SLAM Avia** | LiDAR ICP (0 closures) | 376.5 m | **0.237 m** | 0.139 m | 0.314 m | [kiss-slam](experiments/2026-12-06_kiss-slam-evaluation.md) |
+| **FAST-LIO2 Avia** | LiDAR + IMU (IESKF) | **345.7 m** | 0.248 m | **0.115 m** | **0.269 m** | [fast-lio2](experiments/2026-12-06_fast-lio2-evaluation.md) |
+| **GLIM Avia** | Factor graph + 48 loops | 343.4 m | 0.254 m | 0.147 m | 0.339 m | [glim](experiments/2026-12-07_glim-evaluation.md) |
 
-The data is a single ROS 1 bag, `Outdoor01.bag` (6.5 GB, 411.6 s), plus
-`Outdoor01.txt`, a reference trajectory. The bag contains:
+- **Measurement floor ([docs/data.md](docs/data.md), [D-019](docs/decisions.md)):** Short-term RTK horizontal noise is ~1–2 cm (`2,058` cleaned triplets). Primary scores keep `lever_arm_body_m = [0, 0, 0]` to avoid fitting extrinsics to the reference; the ~0.15–0.22 m LiDAR-to-antenna offset induces a ~0.10–0.13 m `SE(3)` ATE floor (`0.100–0.140 m` empirical lever-adjusted ATE across `KISS-ICP`, `KISS-SLAM`, `FAST-LIO2`, and `GLIM Avia`).
+- **Key findings:** IMU tight coupling (`FAST-LIO2`, `GLIM`) eliminates the ~25–32 m scan-to-scan jitter seen in pure ICP (`345.8 m` vs `370.2 m` Mid-360 5 Hz path). Global loop closure shines on 360° Mid-360 `KISS-SLAM` (`RPE 50 m = 0.230 m`) and on Avia `GLIM` (`0.494 m` fixed-lag `odom` -> `0.254 m` global ATE).
 
-- RGB and aligned depth from an Intel RealSense D435i, at 30 Hz
-- a 360° camera (Insta360 X4), at 15 Hz
-- two Livox LiDARs, the Mid-360 and the Avia, each at 10 Hz
-- three IMUs (Mid-360, Avia and the camera), each at about 200 Hz
-- two GNSS receivers
-- wheel odometry (`/odom`), at 20 Hz
+![8-way LiDAR trajectories and RMS errors on M3DGR Outdoor01](docs/assets/lidar_suite_overview.png)
 
-`Outdoor01.txt` holds **positions only**; orientation is not provided. It is
-derived from the RTK GNSS fix in the bag. The receiver is specified at 0.8 cm
-horizontal and 1.5 cm vertical accuracy (M3DGR), presumably for an RTK *fixed*
-solution. The bag does not record whether the solution was fixed, and the fix
-messages themselves report about 0.7 m standard deviation. KISS-ICP's distance
-from the start agrees with the reference's to 0.10 m RMS
-([first results](experiments/2026-11-29_kiss-icp-baseline.md)). The
-reference's accuracy on this run is therefore not yet established.
+## 3D Point-Cloud Map Export (`FAST-LIO2 Mid-360`)
 
-The bag contains no calibration. Calibration comes from the M3DGR
-documentation.
+Accumulated from `4,112` Mid-360 scans (`1.0–50.0 m` range filter removing robot-body hits) along the `FAST-LIO2` ENU trajectory and voxel-downsampled at `0.15 m` (`1,585,703` vertices) via [scripts/export_lidar_map.py](scripts/export_lidar_map.py), producing a local binary `.ply` map (`outputs/maps/fast_lio2_mid360_outdoor01.ply`, `28.7 MB`, gitignored).
 
-Details, measurements and their sources are in [docs/data.md](docs/data.md).
-Raw data is never modified and is not stored in this repository.
+![FAST-LIO2 Mid-360 leveled ENU point-cloud map on M3DGR Outdoor01](docs/assets/outdoor01_map_3d.png)
 
-## Repository layout
+## Setup & Reproduction
 
-```
-src/m3dgr/          Python package
-  core/             math and domain types; no I/O, no ROS
-  io/               bags, trajectory files, calibration
-  pipelines/        stages combining core and io
-  cli/              one command per stage
-ros2_ws/src/        ROS 2 packages
-docker/             one Dockerfile per environment
-configs/            all parameters, including calibration with its source
-experiments/        one record per run: config, commit, metrics, verdict
-tests/              pytest; test bags are generated, not stored
-scripts/            one-off scripts (e.g. the data inventory)
-docs/               data inventory, conventions, decision log
-data/, outputs/     not in git; data/raw/ is read-only
-```
+Python code runs on Windows via [uv](https://docs.astral.sh/uv/); external SLAM stacks run isolated in Docker (`compose.yaml`, MIT boundary per [D-003](docs/decisions.md) / [D-020](docs/decisions.md)). Raw data lives under `data/raw/` (read-only, pinned by `data/SHA256SUMS`, not stored in git).
 
-Most folders are empty until the first stage that needs them. Conventions
-for contributing are in [docs/conventions.md](docs/conventions.md).
+```bash
+uv venv --relocatable && uv sync && uv run pre-commit install
+uv run pre-commit run --all-files          # ruff format/check, strict mypy, pytest fast tests
 
-## Development setup
+# LiDAR suite runners (outputs written to gitignored outputs/)
+uv run m3dgr-kiss-icp configs/kiss_icp/mid360.yaml
+bash scripts/run_kiss_slam.sh mid360       # PRBonn/kiss-slam container (mid360 | avia)
+bash scripts/run_fast_lio2.sh mid360 1.0   # Ericsii/FAST_LIO_ROS2 container (mid360 | avia)
+bash scripts/run_glim.sh avia              # koide3/glim CPU container (mid360 | avia)
 
-Python tools run on Windows through [uv](https://docs.astral.sh/uv/); ROS 2
-runs in Docker (`compose.yaml`).
-
-```
-uv venv --relocatable              # once per clone: a venv that survives moving the folder
-uv sync                            # install the package and dev tools, as pinned in uv.lock
-uv run pre-commit install          # once per clone, and again after moving the folder
-uv run pre-commit run --all-files  # all checks, by hand
-uv run ruff check .                # lint
-uv run ruff format .               # format
-uv run mypy                        # type check (strict)
-uv run pytest                      # fast tests, seconds
-uv run pytest -m slow              # tests on the real data in data/raw
-```
-
-Tool settings are in `pyproject.toml` and `.pre-commit-config.yaml`; the
-reasons are in [docs/decisions.md](docs/decisions.md) (D-014).
-
-**After moving or renaming the folder**, run `uv run pre-commit install`
-again. The git hooks store the venv's absolute path; until they are
-reinstalled, every commit fails. If the venv was created without
-`--relocatable`, recreate it first with `uv venv --relocatable --clear` and
-`uv sync` (D-010).
-
-## Running the stages
-
-Each stage is one command driven by a config file in `configs/`. Every run
-writes a new folder under `outputs/` with its result, a copy of the config and
-a `run.json` record (commit, input checksum, versions, timings; D-015).
-
-```
-uv run m3dgr-extract-odom configs/odom/outdoor01.yaml      # onboard wheel odometry (/odom)
-uv run m3dgr-kiss-icp configs/kiss_icp/mid360.yaml   # LiDAR odometry, Mid-360 (about 6 min)
-uv run m3dgr-kiss-icp configs/kiss_icp/avia.yaml     # the same for the Avia (about 8 min)
-uv run m3dgr-evaluate configs/evaluation/wheel_odom.yaml
-uv run m3dgr-evaluate configs/evaluation/kiss_icp_mid360.yaml  # SE(3) ATE, RPE, segments, plots
-uv run m3dgr-evaluate configs/evaluation/kiss_icp_avia.yaml
-bash scripts/run_fast_lio2.sh mid360 1.0                       # FAST-LIO2 in ROS 2 container (~7 min)
-bash scripts/run_fast_lio2.sh avia 1.0                         # raw CDR v1->v2 relay + FAST-LIO2
+# Evaluate any trajectory and export the FAST-LIO2 Mid-360 .ply map + README figures
 uv run m3dgr-evaluate configs/evaluation/fast_lio2_mid360.yaml
-uv run m3dgr-evaluate configs/evaluation/fast_lio2_avia.yaml
+uv run python scripts/export_lidar_map.py
 ```
 
-## Goals
+## Repository Structure
 
-### 1. Trajectory estimation and comparison
+- `src/m3dgr/` — Core math/types (no I/O), ROS bag & TUM I/O, evaluation pipelines, CLIs
+- `docker/` — Isolated Dockerfiles (`ros:jazzy` + FAST-LIO2, `kiss-slam`, `glim`)
+- `configs/` — Sensor, SLAM, and evaluation YAML/JSON configs with verified sources
+- `experiments/` — Per-stage experiment reports (commit, config, measured metrics, plots)
+- `scripts/` — Data inventory, diagnostics ([lever-arm/extrinsics](experiments/2026-12-06_lever-arm-and-extrinsics.md)), container wrappers, PLY exporter
+- `tests/` — Fast synthetic-bag & config tests + `-m slow` real-data checks
+- `docs/` — [Data inventory](docs/data.md), [decision log](docs/decisions.md), [conventions](docs/conventions.md), README assets
 
-Estimate the robot's trajectory with several independent methods and compare
-each against the reference trajectory. The methods are chosen to show what
-each sensor contributes, and what adding an IMU changes (D-016):
+## Roadmap & Scope
 
-| | Without IMU | With IMU |
-|---|---|---|
-| LiDAR: Mid-360 and Avia, each separately | KISS-ICP | FAST-LIO2 |
-| Camera: D435i RGB-D | ORB-SLAM3, RGB-D | ORB-SLAM3, RGB-D-inertial |
-
-Besides these ([D-020](docs/decisions.md)):
-
-- onboard wheel odometry (`/odom`), as provided: dead-reckoning baseline
-- `KISS-SLAM` (Mid-360 / Avia) and `GLIM` (Mid-360+IMU / Avia+IMU): LiDAR / LIO
-  methods with loop closure
-- `FAST-LIVO2`: direct LiDAR-visual-inertial IEKF
-- `COLMAP` 4.x (`global_mapper`): offline global Structure-from-Motion on RGB
-  (`Sim(3)`)
-- `MASt3R-SLAM`: zero-shot learned foundation-model visual SLAM on Colab Pro
-  (`Sim(3)`, non-commercial research/evaluation weights)
-
-The IMUs are used inside these methods, not integrated on their own. Maps
-that the methods produce are shown for inspection only; their geometric
-accuracy is not evaluated.
-
-**Success criteria**
-
-- Every method either produces a trajectory over the sequence or has a
-  documented, explained failure (for example, SfM failing to initialise on
-  low-parallax straight driving).
-- The reference's accuracy is established, as far as the data allows, before
-  methods are ranked against it. Differences smaller than that are not
-  reported as differences.
-- Errors reported as absolute trajectory error (ATE) and relative pose error
-  (RPE), using an alignment appropriate to each method: rigid alignment for
-  metric methods, similarity alignment for scale-ambiguous monocular SfM.
-- Results broken down by trajectory segment (for example, straights vs.
-  turns), not only as whole-sequence averages.
-- The project's own metric implementation agrees with an established tool
-  (`evo`) within a stated tolerance.
-
-### 2. Deployment as a live system
-
-Run localisation the way it would run on a robot:
-
-- a containerised ROS 2 system that replays the bag at real-time speed and
-  runs one LiDAR(-inertial) odometry method on it
-- a C++ ROS 2 node for Livox scan preprocessing: decoding, per-point times,
-  range filtering and removal of the sensor's own returns. In Python,
-  decoding alone takes most of each 100 ms scan period
-  ([first results](experiments/2026-11-29_kiss-icp-baseline.md)).
-
-**Success criteria**
-
-- The system runs from a documented single command on a fresh machine with
-  Docker installed.
-- Latency, throughput (whether it keeps up with real time), CPU and memory
-  are measured and reported.
-- The C++ node is benchmarked against a Python implementation of the same
-  step.
-
-### 3. Engineering practice
-
-- Every environment can be rebuilt from files in this repository.
-- Each pipeline stage runs from one command, driven by a saved config.
-- Each run records its config, seed and git commit alongside its outputs.
-- Automated tests and linting run on every change, using a small fixture
-  rather than the full bag.
-
-## Out of scope
-
-- Developing new SLAM methods.
-- 3D reconstruction beyond the maps the methods produce: neural
-  reconstruction (NeRF, 3D Gaussian splatting), meshing and evaluating
-  geometric accuracy (D-016).
-- Running on physical robot hardware (the containers are meant to make that
-  possible later, but it is not a goal here).
-- Other M3DGR sequences. They may be added later to test generalisation.
-- Web serving or production APIs.
-
-## Open questions
-
-- How accurate the reference trajectory is, and which point on the robot it
-  refers to. See [docs/data.md](docs/data.md).
+1. **Completed:** Data integrity & `Outdoor01.txt` characterisation, extrinsics & lever-arm verification, wheel `/odom`, `KISS-ICP`, `KISS-SLAM`, `FAST-LIO2`, and `GLIM` across Mid-360 and Avia.
+2. **Next:** Visual & LIVO benchmark (`FAST-LIVO2`, `ORB-SLAM3`, `COLMAP 4.x`, zero-shot `MASt3R-SLAM`) and live C++ ROS 2 Livox preprocessing vs Python latency/CPU benchmarks.
+3. **Out of scope:** Neural rendering (`NeRF`/3DGS) and hardware-in-the-loop robot deployment.
