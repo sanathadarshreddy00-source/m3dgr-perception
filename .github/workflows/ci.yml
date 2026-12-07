@@ -48,6 +48,7 @@ jobs:
             clang-format \
             cmake \
             python3-colcon-common-extensions \
+            python3-dev \
             ros-jazzy-ament-cmake-gtest \
             ros-jazzy-lifecycle-msgs \
             ros-jazzy-rclcpp-components \
@@ -64,7 +65,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          set +u
           source /opt/ros/jazzy/setup.bash
+          set -u
           cd ros2_ws
           colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release
           colcon test --packages-select m3dgr_livox_preprocess --event-handlers console_direct+
