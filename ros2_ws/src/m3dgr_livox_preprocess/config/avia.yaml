@@ -1,0 +1,13 @@
+m3dgr_livox_preprocess:
+  ros__parameters:
+    input_topic: /livox/avia/lidar
+    input_msg_type: v1
+    output_points_topic: /livox/avia/points_filtered
+    output_custom_topic: /livox/avia/lidar_filtered
+    output_frame_id: avia_lidar
+    min_range_m: 1.0
+    max_range_m: 100.0
+    voxel_size_m: 0.0
+    qos_reliability: reliable
+    publish_pointcloud2: true
+    publish_custom_msg: true

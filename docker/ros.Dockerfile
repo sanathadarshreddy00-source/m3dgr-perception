@@ -38,4 +38,18 @@ RUN git clone https://github.com/Ericsii/FAST_LIO_ROS2.git /opt/fast_lio_ws/src/
     && sed -i '/-std=c++14/d' /opt/fast_lio_ws/src/FAST_LIO_ROS2/CMakeLists.txt \
     && bash -c "source /opt/ros/jazzy/setup.bash && cd /opt/fast_lio_ws && MAKEFLAGS='-j2' colcon build --executor sequential --cmake-args -DCMAKE_BUILD_TYPE=Release"
 
+# Build MIT C++17 ROS 2 Lifecycle preprocessing package (D-023).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        clang-format \
+        ros-jazzy-ament-cmake-gtest \
+        ros-jazzy-launch-ros \
+        ros-jazzy-lifecycle-msgs \
+        ros-jazzy-rclcpp-components \
+        ros-jazzy-rclcpp-lifecycle \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY ros2_ws/src/m3dgr_livox_preprocess /opt/m3dgr_ros_ws/src/m3dgr_livox_preprocess
+RUN bash -c "source /opt/ros/jazzy/setup.bash && source /opt/fast_lio_ws/install/setup.bash && cd /opt/m3dgr_ros_ws && colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release"
+
 WORKDIR /ws
