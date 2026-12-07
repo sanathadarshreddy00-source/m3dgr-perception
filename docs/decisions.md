@@ -873,3 +873,45 @@ ATE, `Z = 1.865 m`).
 - `DISPLACEMENT` submapping cuts Mid-360 ATE 4.1× (`1.888 -> 0.459 m`,
   `72` long-range loops, `Δz = +0.014 m`) and Avia ATE from `0.367 -> 0.254 m`
   (`48` long-range loops, `0.140 m` under the `D-019` empirical lever-arm check).
+
+---
+
+## D-023: C++17 ROS 2 Lifecycle Livox preprocessing node and C++ CI
+
+**Date:** 2026-12-07 · **Status:** accepted
+
+**Context.** Pure-Python `rclpy` deserialisation and per-point reconstruction
+overwhelmed the `100 ms` 10 Hz scan budget on `Outdoor01` (dropping 16.6% of
+Mid-360 scans and 32.8% of Avia scans at `1.0×` playback with 91% single-core
+CPU and `~44–62 ms` median latency), and GLIM required an offline Python
+`PointCloud2` conversion cache (`D-022`). Goal 2 requires a single-command live
+ROS 2 localisation system with a C++ preprocessing node benchmarked against
+Python.
+
+**Decision.**
+- **Author `m3dgr_livox_preprocess` in C++17 (`ros2_ws/src/m3dgr_livox_preprocess/`, MIT):**
+  Separates pure C++17 filtering/packing (`livox_filter`, zero ROS dependencies,
+  5 GTests) from a composable `rclcpp_lifecycle::LifecycleNode` handling both
+  `livox_ros_driver/CustomMsg` (`v1`, Avia) and `livox_ros_driver2/CustomMsg`
+  (`v2`, Mid-360), stripping `(0, 0, 0)` placeholders, non-finite values, and
+  `< 1.0 m` robot-body returns, and publishing both `PointCloud2`
+  (`x, y, z, intensity, time`) and unified `livox_ros_driver2/CustomMsg`.
+- **Single-command live stack (`launch/live_localisation.launch.py`, `scripts/run_live_ros2.sh`):**
+  Auto-transitions the Lifecycle node (`configure -> activate`), publishes static
+  `<sensor>_imu -> <sensor>_lidar` TF, and drives `FAST-LIO2` at `1.0×`
+  without the Python CDR relay.
+- **Keep C++ at the same CI bar as Python (`.github/workflows/ci.yml`):**
+  Add job `cpp-ros2` inside pinned `ros:jazzy-ros-base-noble` checking Google
+  `clang-format --dry-run --Werror`, `-Wall -Wextra -Wpedantic -Werror` build,
+  and `colcon test` GTests on every PR.
+
+**Alternatives.**
+- *Plain `rclcpp::Node`:* simpler, but `LifecycleNode` gives deterministic
+  startup/teardown hooks (`on_configure`, `on_activate`, `on_deactivate`) and
+  clean benchmark metrics flushing without altering filter logic.
+
+**Consequences.**
+- Live preprocessing latency drops ~91–92× (`43.6 -> 0.479 ms` Mid-360;
+  `61.8 -> 0.674 ms` Avia median), CPU drops from ~91% to `1.4–1.6%`, peak RSS
+  drops 3× (`~100–105 MB` -> `33–34 MB`), and live `1.0×` `FAST-LIO2` ATE
+  matches our baseline (`0.2163 m` Mid-360, `0.2402 m` Avia).
